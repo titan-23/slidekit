@@ -13,7 +13,7 @@
 | 探索値 `x` | 挿入する値 | Python 公式文書の `x` | 1 |
 | 挿入位置 | 探索値以上の最初の値の添字。該当する値がなければ配列の長さ | Python 公式文書の `bisect_left` の戻り値 | 1 |
 | 中央の値 | 比較する範囲の中央の添字にある値 | CPython の `a[mid]` | 1 (添字の計算は 2) |
-| 比較範囲 `[lo, hi)` | 次の比較の対象となる添字の範囲。左端 `lo` を含み、右端 `hi` を含まない | CPython の `lo`, `hi` | 2 |
+| 比較範囲 `[lo, hi)` | 左端 `lo` 以上、右端 `hi` 未満の添字を次の比較の対象とする半開区間 | CPython の `lo`, `hi` | 2 |
 | 中央の添字 `m` | 両端の平均の小数点以下を切り捨てた添字 | CPython の `mid` | 2 |
 | `a[m]` | 配列 `a` の添字 `m` にある中央の値 | CPython の `a[mid]` | 3 |
 | 比較回数 | 中央の値と探索値を比較した回数 | CPython の `a[mid] < x` | 1 |
@@ -50,7 +50,7 @@
 
 | 原著 | 確認した範囲 | 根拠としたページ |
 |---|---|---|
-| Python Software Foundation, *Python 3.13 Library Reference* | `bisect_left` の入力、等しい値があるときの左端への挿入、戻り値の左右の条件、および `insort_left` の説明のうち探索段階の計算量を確認した。挿入操作の時間は比較回数に含めない。[公式文書](https://docs.python.org/3.13/library/bisect.html#bisect.bisect_left) | 1, 5, 6 |
+| Python Software Foundation, *Python 3.13 Library Reference* | `bisect_left` の入力、等しい値がある場合の挿入位置、戻り値の左右の条件を確認した。比較回数の根拠には、`insort_left` の説明のうち挿入位置を探索する段階の計算量を用いた。[公式文書](https://docs.python.org/3.13/library/bisect.html#bisect.bisect_left) | 1, 5, 6 |
 | Python Software Foundation, *CPython 3.13.0*, `Lib/bisect.py` | `bisect_left` の Python 実装で、右端の初期値、`key is None` のループ条件、中央の計算、厳密な不等号、両端の更新、戻り値を確認した。使用例はこの計算に比較直前の状態の記録を加えた。[原著の関数](https://github.com/python/cpython/blob/v3.13.0/Lib/bisect.py#L68-L100) | 1–6 |
 
 ## 第 12 章の確認結果

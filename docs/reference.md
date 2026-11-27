@@ -88,7 +88,7 @@
 まとまりの戻り値は `text`, `box`, `equation`, `image`, `line`, `arrow`, `table`, `group`, `references`, `stack`, `measure` を持ち、子をまとまりの左上を原点とする座標で作る。
 子の識別子は「まとまりの識別子/子の識別子」となる。`stack` の `text`, `box`, `equation`, `image`, `table` は、`area` の代わりに `height`, `width`, `indent`, `place`, `gap` を受け取る。`place` には `left`, `center`, `right` を指定できる。
 `image` の `raster_scale` は PDF・SVG を PNG にするときの配置寸法 1 pt あたりの画素数 (1 以上 16 以下) で、PDF・SVG の素材だけに指定できる。
-`vector` は SVG の素材を SVG でも埋め込むかで、PDF・SVG の素材だけに指定できる。PDF の素材には真を指定できない (PNG だけにする)。
+`vector` を指定できるのは PDF と SVG の素材である。SVG には `True` を指定して元の SVG も埋め込める。PDF は PNG として埋め込むため、`True` を指定するとエラーになる。
 
 `slidekit` は `Deck`, `Rect`, `Text`, `Emphasis`, `Math`, `Table`, `align`, `distribute`, `key_id` を公開する。`Table` は表を作成する関数の戻り値の型である。`parse` は `slidekit.markup` から読み込む。
 断片の `Text`, `Emphasis` は `bold`, `color`, `size_pt`, `underline`, `link`, `superscript` (上付き)、`Math` は `bold`, `color`, `size_pt`, `emphasis` を受け取る ([文章の断片と記法](usage.md#文章の断片と記法))。
@@ -98,7 +98,7 @@
 要素は `id`, `area`, `anchor(side, gap=0, at=0.5)`, `measure()`, `move(dx, dy)` を持ち、`area` には新しい領域を代入できる。表の `Table` では、さらに `cell(行キー, 列キー)`, `row_keys`, `column_keys`, `column_widths`, `row_heights` を使用できる。
 ページの本文領域は `content`、既定の役割は `default_role`、題名は `title` で参照する。
 
-しっぽのある図形 (吹き出し) は、構築した場面データ (`deck.json`) の要素に次の項目を持つ。しっぽのない要素には加えない。
+構築時に生成する `deck.json` では、しっぽのある図形 (吹き出し) にだけ次の項目を追加する。
 
 | 項目 | 内容 |
 |---|---|
@@ -120,7 +120,7 @@
 | 種類 | `actual_area` の意味 | 重なりの判定 |
 |---|---|---|
 | 画像 | `area` の内側の表示範囲 | `area` の代わりに使用する |
-| 図形 (吹き出し) | `area` を含む、しっぽまでの範囲 | 使わない。本体は `area`、しっぽは `outside_parts` で判定する |
+| 図形 (吹き出し) | 本体の `area` としっぽを含む範囲 | 本体は `area`、しっぽは `outside_parts` で個別に判定する |
 
 ## 資料の設定（deck.toml）
 
@@ -218,7 +218,7 @@
 | `allowed_content` | 内容の種類を限る | `math` (数式だけ) か `text` (文字だけ) |
 | `restricted` | 真なら、`allow_roles` で宣言した場所だけで使用できる | 真偽値 |
 | `allowed_slide_ids` | 宣言がなくても使用を認めるページの識別子 | 識別子の配列 |
-| `skip_checks` | この役割の要素に出さない警告と参考の診断 (例：書誌の行の `math_not_marked`)。エラーは指定できない。継承先にも及ぶ | 診断の識別子の配列 |
+| `skip_checks` | この役割と継承先で省略する警告と参考の診断を指定する。たとえば、書誌の行では `math_not_marked` を省略できる。エラーは省略できない | 診断の識別子の配列 |
 
 同梱の役割は `slide_title` (32 pt、最小 28)、`cover_title` (36 pt、最小 28)、`section_title` (48 pt、最小 36)、`heading` (24 pt、最小 20)、
 `body` (20 pt、最小 18)、`note` (14 pt、最小 12)、`references` (`body` を継承、18 pt、最小 16)、`equation` (`body` を継承。役割を指定しない `equation()` が使う) である。
@@ -261,7 +261,7 @@
 
 ## 記述規則
 
-`rules` に指定した TOML は同梱の記述規則 `general` に重ねる。同梱の規則は句点やノートの文体を制限しない。制限は資料ごとの規則で加える。
+`rules` に指定した TOML を同梱の記述規則 `general` に重ねる。既定では句点やノートの文体に制限はなく、必要な制限を資料ごとの規則に記述する。
 
 | 設定 | 既定値 | 内容 |
 |---|---|---|
@@ -290,7 +290,7 @@ URL・DOI・arXiv の番号の中は候補にしない。題名は検査し、�
 |---|---|---|---|
 | `schema_version` | `1` | `1` | 設定の形式 |
 | `jobs` | 1 以上の整数 | CPU の数と 8 の小さいほう | PowerPoint を使用しない処理 (ページ画像と互換画像の切り出し) の同時プロセス数。`--jobs` と環境変数 `SLIDEKIT_JOBS` が優先する |
-| `font_directories` | フォルダーのパスの配列 | 自動で検索する | 既定の書体を探すフォルダー。書くとこのフォルダーだけを探し、自動では探さない。`[]` なら探さない ([既定の書体の探し方](usage.md#既定の書体の探し方)) |
+| `font_directories` | フォルダーのパスの配列 | 自動で検索する | 指定時は一覧にあるフォルダーだけで既定の書体を検索する。空配列 `[]` を指定すると検索しない。[既定の書体の探し方](usage.md#既定の書体の探し方) |
 | `fonts.<書体>.path` | フォントファイルのパス | 自動で探した結果 | 寸法の計算に使用するフォントファイル。書体名ごとの表に書く |
 | `fonts.<書体>.index` | 0 以上の整数 | `0` | TTC の中の書体の番号 |
 | `fonts.<書体>.bold_path` | フォントファイルのパス | 自動で探した結果 | 太字のフォントファイル。太字の文字を使用する書体では必須 |

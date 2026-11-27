@@ -812,12 +812,11 @@ def test_declared_warnings_are_listed_in_summaries():
 
 
 def test_font_directories_setting_replaces_detection(monkeypatch):
-    # font_directories を書いたときはそのフォルダーだけを探し、自動では探さない（二者択一）。
     section = _section(_text(USAGE), "既定の書体の探し方")
-    assert (
-        "`font_directories` を書いたとき：そのフォルダーだけを探し、自動では探さない" in section
-    ), "設定したフォルダーだけを探すことの説明がない"
-    assert "書かないとき：自動で探したフォルダーを使う" in section, "設定がないときに自動で探すことの説明がない"
+    search_paths = dict(_table_lines(section))
+    assert search_paths["パスの配列"] == "指定したフォルダーのみ"
+    assert search_paths["空配列 `[]`"] == "検索しない"
+    assert search_paths["省略"] == "OS に応じて自動検出したフォルダー"
 
     def detect(environment):
         return (Path("/detected"),)
