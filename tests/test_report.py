@@ -685,6 +685,7 @@ def test_command_summaries_show_state_target_and_next_step(tmp_path, monkeypatch
     exported = {
         "status": "exported",
         "exit_code": 0,
+        "unreviewed": [],
         "run": run,
         "record": str(tmp_path / "deliverables.json"),
         "deliverables": {
@@ -701,6 +702,20 @@ def test_command_summaries_show_state_target_and_next_step(tmp_path, monkeypatch
         "完成物: presentation.pptx、presentation.pdf、notes.md",
         "採用記録: deliverables.json",
         "旧版の退避先: out/exports/20261012T010203-abcd1234",
+    ]
+    unreviewed = [{"kind": "visual", "variant": "standard", "slide_number": number} for number in (3, 4, 6)] + [
+        {"kind": "visual", "variant": "fallback", "slide_number": 3},
+        {"kind": "overview"},
+        {"kind": "content", "slide_number": 6},
+    ]
+    lines = full_summarize("export", {**exported, "unreviewed": unreviewed}).splitlines()
+    assert lines[0] == "反映: 完了（未確認 6 件）"
+    assert (
+        lines[3] == "未確認: 表示（標準） 3-4,6（3 ページ）、表示（互換） 3（1 ページ）、一覧画像、内容 6（1 ページ）"
+    )
+    assert lines[-2:] == [
+        "次の操作: slidekit review status --build out/runs/0012",
+        "結果: 反映した（未確認 6 件、終了コード 0）",
     ]
     refused = {
         "status": "failed",

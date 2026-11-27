@@ -27,12 +27,19 @@ STAGE_LABELS = {
     "collect": "結果の集約",
     "record": "生成記録の保存",
 }
+HTML_STAGE_LABELS = {
+    "browser_measure": "ブラウザーで計測",
+    "browser_images": "確認用の画像を作成",
+    "browser_pdf": "印刷用 PDF を作成",
+}
 VARIANT_LABELS = {"standard": "標準表示", "fallback": "互換表示"}
 
 
 def stage_label(name: str) -> str:
     """段階の名前のラベル。`render:powerpoint:{表示}`・`pdf:powerpoint:{表示}`・`close:powerpoint` も扱い、
     知らない名前はそのまま返す。"""
+    if name in HTML_STAGE_LABELS:
+        return HTML_STAGE_LABELS[name]
     if name in STAGE_LABELS:
         return STAGE_LABELS[name]
     kind, _, rest = str(name).partition(":")

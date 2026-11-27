@@ -8,10 +8,23 @@ accent = "C55A11"
 muted = "5F6B7A"
 line = "8EA9C1"
 surface = "EAF1F8"
+# 部品の役割ごとの色。定義は淡い緑の枠、手順は灰色の箱、前のページの確認は薄い水色の枠にする
+definition_fill = "EEF7EC"
+definition_line = "7FA87C"
+step_fill = "EDEDEB"
+recall_fill = "E9F4FB"
+recall_line = "86B6D0"
+# 要点の 1 行と初出の用語の赤、項目名の青緑
+key = "B3261E"
+item = "00696B"
+
+# 強調（Emphasis）は初出の用語に使用し、赤の太字にする
+[defaults]
+emphasis_color = "key"
 
 [roles.slide_title]
-size_pt = 28
-min_size_pt = 26
+size_pt = 36
+min_size_pt = 32
 color = "FFFFFF"
 bold = true
 
@@ -37,10 +50,29 @@ bold = true
 size_pt = 20
 min_size_pt = 18
 
+# 表の下の補足と図の注記。文字に灰色を使用しない
 [roles.note]
 size_pt = 16
 min_size_pt = 14
-color = "muted"
+color = "text"
+
+# 前のページの定義、記号、結論を確認する枠
+[roles.recall]
+inherits = "body"
+size_pt = 18
+min_size_pt = 16
+
+# ページの要点の 1 行
+[roles.takeaway]
+inherits = "body"
+color = "key"
+bold = true
+
+# 項目名とページ内の小見出し
+[roles.item]
+inherits = "body"
+color = "item"
+bold = true
 
 [roles.references]
 inherits = "body"

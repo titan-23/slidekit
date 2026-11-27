@@ -1,0 +1,23 @@
+[colors]
+text = "161616"
+primary = "214F78"
+definition_fill = "F0F8EF"
+definition_edge = "82A780"
+step_fill = "EFEFED"
+recall_fill = "EDF7FC"
+recall_edge = "88B8D1"
+key_text = "992E29"
+item_text = "006564"
+
+[html]
+font_size_px = 18
+
+# 既定の配色はダークである。[colors] の役割の色に対応するダーク用の値を指定する
+[html.dark_colors]
+definition_fill = "18291C"
+definition_edge = "5C9A62"
+step_fill = "2B3038"
+recall_fill = "14283A"
+recall_edge = "4A8DB5"
+key_text = "FF9B93"
+item_text = "5FD4C4"

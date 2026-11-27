@@ -14,6 +14,7 @@ import dataclasses
 from dataclasses import dataclass
 import json
 import math
+from pathlib import PureWindowsPath
 import re
 from types import MappingProxyType
 from typing import Any, Literal
@@ -24,7 +25,7 @@ from .styles import suggest
 
 PAGE_KINDS = ("cover", "section", "content", "references", "blank")
 
-THEME_KEYS = ("schema_version", "fonts", "colors", "margins", "defaults", "roles", "page_kinds")
+THEME_KEYS = ("schema_version", "fonts", "colors", "margins", "defaults", "roles", "page_kinds", "html")
 FONT_KEYS = ("japanese", "latin", "math")
 MARGIN_KEYS = ("left", "right", "top", "bottom")
 PAGE_KIND_KEYS = (
@@ -63,7 +64,11 @@ _DECORATION_KEYS = {
 }
 _ROLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
-# deck.toml の設定名。表の位置（最上位は ""）から、その表で受け付ける名前へ。inputs.documents は配列の各表の名前。
+# 資料の形式は継承できる。形式を選ぶ format と、資料の内容・保存先の設定を分けて検査する。
+FORMATS = ("pptx", "html")
+# HTML の資料の配色。既定はダークで、ライトはテーマの [colors] をそのまま使用する。
+HTML_COLOR_SCHEMES = ("dark", "light")
+# PPTX の設定名。表の位置（最上位は ""）から、その表で受け付ける名前へ。inputs.documents は配列の各表の名前。
 DECK_KEYS = MappingProxyType(
     {
         "": (
@@ -335,6 +340,14 @@ def _local(value: Any) -> str | None:
     return "はローカルのパスで指定してください（外部 URL は使えません）" if _URL.match(value) else None
 
 
+def _theme_path(value: Any) -> str | None:
+    if problem := _local(value):
+        return problem
+    if PureWindowsPath(value).anchor:
+        return "はテーマからの相対パスで指定してください"
+    return None
+
+
 def _deck_path(value: Any) -> str | None:
     return None if _local(value) is None else "は deck.toml のパスで指定してください"
 
@@ -481,9 +494,54 @@ class _Checker:
                 self.defaults(value)
             elif name == "roles":
                 self.roles(value)
+            elif name == "html":
+                self.html_theme(value)
             else:
                 self.page_kinds(value)
         return self.problems
+
+    def html_theme(self, value):
+        allowed = (
+            "width_px",
+            "font_size_px",
+            "min_font_size_px",
+            "line_height",
+            "page_height_px",
+            "subset_fonts",
+            "color_scheme",
+            "dark_colors",
+            "fonts",
+            "font_files",
+        )
+        self.problems.extend(check_keys(value, allowed, "html", file=self.file))
+        if not isinstance(value, Mapping):
+            return
+        for name, item in value.items():
+            key = f"html.{name}"
+            if name in ("fonts", "font_files"):
+                self.problems.extend(check_keys(item, ("body", "code", "math"), key, file=self.file))
+                if isinstance(item, Mapping):
+                    for family, faces in item.items():
+                        path = f"{key}.{family}"
+                        if name == "fonts":
+                            self.array(path, faces, _text)
+                            if faces == []:
+                                self.add(path, "には書体の候補を 1 つ以上指定してください")
+                        else:
+                            keys = ("regular", "license") if family == "math" else ("regular", "bold", "license")
+                            self.fixed(path, faces, keys, _theme_path)
+                            if isinstance(faces, Mapping):
+                                for required in ("regular", "license"):
+                                    if required not in faces:
+                                        self.add(f"{path}.{required}", "が必要です")
+            elif name == "subset_fonts":
+                self.value(key, item, _boolean)
+            elif name == "color_scheme":
+                self.value(key, item, _choice(HTML_COLOR_SCHEMES))
+            elif name == "dark_colors":
+                self.colors(item, key)
+            elif name in allowed and not (_is_number(item) and item > 0):
+                self.add(key, "は正の有限の数で指定してください")
 
     def fixed(self, key: str, value: Any, allowed: tuple[str, ...], check: Callable[[Any], str | None]) -> None:
         if not self.table(key, value):
@@ -494,11 +552,11 @@ class _Checker:
             else:
                 self.unknown(key, name, allowed)
 
-    def colors(self, value: Any) -> None:
-        if not self.table("colors", value):
+    def colors(self, value: Any, table: str = "colors") -> None:
+        if not self.table(table, value):
             return
         for name, item in value.items():
-            key = f"colors.{name}"
+            key = f"{table}.{name}"
             if name == "none":
                 self.add(key, "は色の名前に使えません（none は塗らない・線なしの指定に使います）")
             elif not styles.COLOR_NAME.fullmatch(str(name)):
@@ -638,6 +696,9 @@ class _Checker:
     # deck.toml
 
     def deck(self, data: Any) -> list[Problem]:
+        if isinstance(data, Mapping) and "format" in data:
+            self.value("format", data["format"], _choice(FORMATS))
+            data = {key: value for key, value in data.items() if key != "format"}
         # 未知の名前は、最上位と各表で check_keys が候補を添えて報告する。
         self.problems.extend(check_keys(data, DECK_KEYS[""], "", file=self.file))
         if not isinstance(data, Mapping):
@@ -648,9 +709,10 @@ class _Checker:
             if name not in DECK_KEYS:
                 self.value(name, value, _DECK_VALUES[name])
             elif self.table(name, value):
-                self.problems.extend(check_keys(value, DECK_KEYS[name], name, file=self.file))
+                keys = (*DECK_KEYS[name], "html") if name == "deliverables" else DECK_KEYS[name]
+                self.problems.extend(check_keys(value, keys, name, file=self.file))
                 for key, item in value.items():
-                    if key in DECK_KEYS[name]:
+                    if key in keys:
                         self.deck_value(name, key, item)
         return self.problems
 
@@ -703,7 +765,7 @@ class _Checker:
     def environment(self, data: Any) -> list[Problem]:
         if not self.table("", data):
             return self.problems
-        top = ENVIRONMENT_KEYS[""]
+        top = (*ENVIRONMENT_KEYS[""], "browser")
         for name, value in data.items():
             if name not in top:
                 self.unknown("", name, top)
@@ -711,6 +773,8 @@ class _Checker:
                 self.value(name, value, _version)
             elif name == "jobs":
                 self.value(name, value, _count)
+            elif name == "browser":
+                self.fixed("browser", value, ("path",), _local)
             elif name == "font_directories":
                 self.font_directories(value)
             elif name == "fonts":
@@ -818,8 +882,25 @@ def check_deck_requirements(config: Mapping, *, file: str, origins: Mapping[str,
 
     problems: list[Problem] = []
     metadata = config.get("metadata", {})
+    html = config.get("format") == "html"
+    if html:
+        for key in (
+            "size",
+            "template",
+            "images",
+            "deliverables.pptx",
+            "deliverables.notes",
+            "math.fallback",
+            "math.fallback_scale",
+        ):
+            table, _, name = key.rpartition(".")
+            parent = config.get(table) if table else config
+            if isinstance(parent, Mapping) and name in parent:
+                problems.append(Problem(where(key), key, "は HTML 資料では指定できません"))
+    elif isinstance(config.get("deliverables"), Mapping) and "html" in config["deliverables"]:
+        problems.append(Problem(where("deliverables.html"), "deliverables.html", "は HTML 資料で指定してください"))
     if isinstance(metadata, Mapping):
-        for name in REQUIRED_METADATA:
+        for name in (("title", "author") if html else REQUIRED_METADATA):
             value = metadata.get(name)
             if value is None or (name == "title" and isinstance(value, str) and not value.strip()):
                 key = f"metadata.{name}"

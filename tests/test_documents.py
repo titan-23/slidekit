@@ -664,8 +664,8 @@ def test_output_example_matches_summary():
     result = {
         "command": "layout",
         "status": "passed",
-        "project": "examples/proposal/src/deck.toml",
-        "slides": 4,
+        "project": "examples/binary_search/src/deck.toml",
+        "slides": 13,
         "fallback_required": True,
         "counts": {"error": 0, "warning": 0, "info": 0},
         "issues": [],

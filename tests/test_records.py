@@ -361,6 +361,9 @@ def test_final_requires_reviews_and_warning_acceptance(tmp_path):
     assert result["exit_code"] == 1
     assert len([item for item in result["issues"] if item["code"] == "review_missing"]) == 3
     assert any(item["code"] == "warning_unaccepted" for item in result["issues"])
+    refused = records.export_build(run, unreviewed=True)
+    assert (refused["status"], refused["exit_code"]) == ("failed", 1)
+    assert not any(Path(path).exists() for path in records._manifest(run)["deliverables"].values())
     complete(run, warning=True)
     assert records.check_build(run, final=True)["status"] == "passed"
 
@@ -388,6 +391,7 @@ def test_changed_inputs_or_artifacts_block_record_check_and_export(tmp_path, fil
             {"code": "input_changed", "message": INPUT_NOTICE, "paths": [str(path)], "kinds": ["Python"], "count": 1}
         ]
     assert records.export_build(run)["status"] == "failed"
+    assert records.export_build(run, unreviewed=True)["exit_code"] == 2
     assert not (root / "presentation.pptx").exists()
 
 
@@ -472,6 +476,7 @@ def test_draft_and_partial_runs_cannot_be_reviewed_or_exported(tmp_path):
         final = records.check_build(run, final=True)
         assert final["exit_code"] == 2 and "build_not_exportable" in {issue["code"] for issue in final["issues"]}
         assert records.export_build(run)["status"] == "failed"
+        assert records.export_build(run, unreviewed=True)["exit_code"] == 2
     assert not (root / "presentation.pptx").exists()
     # 完成物にできない形の生成記録（下書きなのに exportable が真）は読まない。
     rewrite_manifest(full, lambda value: value.update(mode="draft"))
@@ -1049,6 +1054,53 @@ def test_tampered_review_record_is_rejected(tmp_path, kind, field, reason, code)
 # 反映
 
 
+def test_unreviewed_export_preserves_review_and_final_check(tmp_path):
+    run = fixture_run(tmp_path, pages=("intro", "method"), fallback=("method",))
+    manifest = records._manifest(run)
+    review = (run / "review.json").read_bytes()
+    expected = [
+        {**target, "slide_number": ("intro", "method").index(target["slide_id"]) + 1} if target["slide_id"] else target
+        for target in manifest["required_reviews"]
+    ]
+    assert records.export_build(run)["exit_code"] == 1
+    result = records.export_build(run, unreviewed=True)
+    assert (result["status"], result["exit_code"], result["unreviewed"]) == ("exported", 0, expected)
+    for key, name in (("pptx", "deck.pptx"), ("pdf", "deck.pdf"), ("notes", "notes.md")):
+        assert Path(result["deliverables"][key]).read_bytes() == (run / name).read_bytes()
+    adoption = records.read_record(result["record"])
+    assert adoption["schema_version"] == 2 and adoption["unreviewed"] == expected
+    assert (run / "review.json").read_bytes() == review
+    final = records.read_record(result["final_check"])
+    assert (final["status"], final["exit_code"]) == ("failed", 1)
+    assert [issue["code"] for issue in final["issues"]] == ["review_missing"] * len(expected)
+    assert [issue["target"] for issue in final["issues"]] == manifest["required_reviews"]
+    counts = adoption["final_check"]["summary"]["reviews"]
+    assert (counts["required"], counts["satisfied"]) == (len(expected), 0)
+    assert (Path(result["history"]) / "final_check.json").read_bytes() == (run / "final_check.json").read_bytes()
+    protected = runs.clean_runs(project_for(run), keep=0, apply=True)["protected"]
+    assert any(entry["run"] == str(run) and "adopted" in entry["reason_codes"] for entry in protected)
+    assert run.is_dir()
+
+
+@pytest.mark.parametrize("error_code", ["text_overflow", "review_missing"])
+def test_unreviewed_export_refuses_error_diagnostics(tmp_path, error_code):
+    run = fixture_run(tmp_path)
+    set_diagnostics(run, [{**WARNING, "severity": "error", "code": error_code}])
+    result = records.export_build(run, unreviewed=True)
+    assert (result["status"], result["exit_code"]) == ("failed", 1)
+    assert result["check"]["summary"]["errors"] == 1
+    assert not any(Path(path).exists() for path in records._manifest(run)["deliverables"].values())
+
+
+def test_unreviewed_export_refuses_incomplete_build(tmp_path):
+    run = fixture_run(tmp_path)
+    rewrite_manifest(run, lambda value: value.update(status="failed", exportable=False))
+    result = records.export_build(run, unreviewed=True)
+    assert (result["status"], result["exit_code"]) == ("failed", 2)
+    assert "build_incomplete" in {issue["code"] for issue in result["check"]["issues"]}
+    assert not any(Path(path).exists() for path in records._manifest(run)["deliverables"].values())
+
+
 @pytest.mark.parametrize("collision", ["input", "artifact", "sibling_run", "duplicate", "asset", "hardlink"])
 def test_export_rejects_destination_collisions(tmp_path, collision):
     run = fixture_run(tmp_path)
@@ -1091,13 +1143,15 @@ def test_export_saves_consistent_files_and_old_version(tmp_path):
     assert records.read_record(history / "transaction.json")["previous_run"] == "out/runs/0001"
 
 
-def test_export_keeps_final_check_in_history_and_adoption(tmp_path):
+@pytest.mark.parametrize("unreviewed", [False, True])
+def test_export_keeps_final_check_in_history_and_adoption(tmp_path, unreviewed):
     old = fixture_run(tmp_path, warning=True)
     complete(old, warning=True)
     new = fixture_run(tmp_path, "0002", warning=True)
     records.carry_reviews(old, new)
     records.record_review(new, "overview", "all", "別の確認者", "一覧を確認")
-    result = records.export_build(new)
+    result = records.export_build(new, unreviewed=unreviewed)
+    assert result["unreviewed"] == []
     assert result["final_check"] == str(new / "final_check.json")
     history = Path(result["history"])
     copied = history / "final_check.json"
@@ -1105,6 +1159,7 @@ def test_export_keeps_final_check_in_history_and_adoption(tmp_path):
     final = records._read_json(copied)
     assert (final["final"], final["status"]) == (True, "passed")
     adoption = records.read_record(Path(result["record"]))
+    assert "unreviewed" not in adoption
     assert adoption["final_check"]["sha256"] == file_hash(copied)
     assert adoption["final_check"]["checked_at"] == final["checked_at"]
     assert (
@@ -1162,10 +1217,11 @@ def test_exported_files_follow_umask(tmp_path):
     assert {path.name: stat.S_IMODE(path.stat().st_mode) for path in paths} == {path.name: 0o644 for path in paths}
 
 
-def test_export_rechecks_reviews_before_writing_adoption(tmp_path, monkeypatch):
-    old = fixture_run(tmp_path)
-    original = complete(old)
-    new = fixture_run(tmp_path, "0002")
+@pytest.mark.parametrize("unreviewed, revoked", [(False, "visual"), (True, "visual"), (True, "warning")])
+def test_export_rechecks_reviews_before_writing_adoption(tmp_path, monkeypatch, unreviewed, revoked):
+    old = fixture_run(tmp_path, warning=True)
+    original = complete(old, warning=True)
+    new = fixture_run(tmp_path, "0002", warning=True)
     records.carry_reviews(old, new)
     records.record_review(new, "overview", "all", "確認者", "全体確認")
     unchanged = records._assert_unchanged
@@ -1175,19 +1231,38 @@ def test_export_rechecks_reviews_before_writing_adoption(tmp_path, monkeypatch):
         # 完成物を複製している間に、引き継ぎ元の実行の確認記録へ取り消しが書かれた場合を再現する。
         review = records._review(old)
         review["records"].append(
-            {"id": "r_revokedoutside", "kind": "revoke", "record_id": original["visual"]["records"][0]["id"]}
+            {"id": "r_revokedoutside", "kind": "revoke", "record_id": original[revoked]["records"][0]["id"]}
         )
         save(old / "review.json", review)
 
     monkeypatch.setattr(records, "_assert_unchanged", revoke_elsewhere)
-    with pytest.raises(records.RecordError, match="反映中に入力または確認の状態が変更された"):
-        records.export_build(new)
-    root = new.parent.parent.parent
-    assert not [path for path in root.iterdir() if path.is_file() and path.name not in {"slides.py", "deck.toml"}]
+    if unreviewed and revoked == "visual":
+        result = records.export_build(new, unreviewed=True)
+        assert [(target["kind"], target["slide_number"]) for target in result["unreviewed"]] == [("visual", 1)]
+        assert records.read_record(result["record"])["unreviewed"] == result["unreviewed"]
+    else:
+        with pytest.raises(records.RecordError, match="反映中に入力または確認の状態が変更された"):
+            records.export_build(new, unreviewed=unreviewed)
+        assert not any(Path(path).exists() for path in records._manifest(new)["deliverables"].values())
     # 反映の直前の最終検査の結果も final_check.json に残す。
     final = records._read_json(new / "final_check.json")
     assert final["status"] == "failed"
     assert final["invalid_records"][0]["reason"] == "引き継ぎ元: 確認記録が取り消されている"
+
+
+def test_unreviewed_export_refuses_changed_review_hash_at_recheck(tmp_path, monkeypatch):
+    run = fixture_run(tmp_path)
+    fresh = records._Run.with_fresh_reviews
+
+    def change_review(state):
+        with (run / "review.json").open("ab") as stream:
+            stream.write(b"\n")
+        return fresh(state)
+
+    monkeypatch.setattr(records._Run, "with_fresh_reviews", change_review)
+    with pytest.raises(records.RecordError, match="反映中に入力または確認の状態が変更された"):
+        records.export_build(run, unreviewed=True)
+    assert not any(Path(path).exists() for path in records._manifest(run)["deliverables"].values())
 
 
 @pytest.mark.parametrize("place", ["other_output", "outside_runs"])

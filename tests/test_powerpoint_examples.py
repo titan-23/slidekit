@@ -45,7 +45,7 @@ def copy_example(name: str, destination: Path) -> Path:
     return destination / "src" / "deck.toml"
 
 
-@pytest.mark.parametrize("name", ("proposal", "binary_search"))
+@pytest.mark.parametrize("name", ("binary_search",))
 def test_real_examples_build_without_diagnostics(name, tmp_path, windows_fonts_environment):
     from slidekit import pipeline
 

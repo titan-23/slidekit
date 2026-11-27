@@ -36,11 +36,25 @@ EXAMPLES = ROOT / "examples"
 BINARY_SEARCH = EXAMPLES / "binary_search"
 # 使用例は推奨の構成で、編集元と作業用のファイルは src/ に、完成物と README は直下にある。
 BINARY_SEARCH_SOURCE = BINARY_SEARCH / "src"
-EXAMPLE_NAMES = ("proposal", "binary_search")
+EXAMPLE_NAMES = ("binary_search",)
 AUTHOR = "slidekit example"
 
 # binary_search のページの順（README の表と同じ）。
-PAGES = ("cover", "idea", "branching", "trace", "invariant", "cost", "recurrence", "growth", "comparison", "references")
+PAGES = (
+    "cover",
+    "overview",
+    "idea",
+    "branching",
+    "trace",
+    "invariant",
+    "idea_summary",
+    "cost",
+    "recurrence",
+    "growth",
+    "comparison",
+    "cost_summary",
+    "references",
+)
 # binary_search の配置の検査で、資料のコードが許容を宣言した警告（ページ、種類、要素の組）。
 DECLARED = {
     ("growth", "element_overlap", frozenset({"linear_value", "chart"})),
@@ -108,19 +122,27 @@ def test_binary_search_example_covers_features():
     assert "issues" not in scene
     slides = {slide["id"]: slide for slide in scene["slides"]}
     assert tuple(slides) == PAGES
-    assert sum(slide["seconds"] for slide in scene["slides"]) == 360
+    assert sum(slide["seconds"] for slide in scene["slides"]) == 455
     assert [slide["kind"] for slide in scene["slides"]].count("section") == 2
     assert (slides["cover"]["kind"], slides["references"]["kind"]) == ("cover", "references")
     assert fallback_required(scene, project)
     colors = {name: value.upper() for name, value in scene["theme"]["colors"].items()}
 
-    # 1 表紙：題名の下の線と、折り返さない副題。
+    # 1 表紙：題名の下の線。副題は置かない。
     cover = elements_of(scene, "cover")
     assert cover["title_rule"]["kind"] == "line"
-    assert cover["subtitle"]["style"]["word_wrap"] is False and texts(cover["author"]) == AUTHOR
+    assert "subtitle" not in cover and texts(cover["author"]) == AUTHOR
 
-    # 2・6 章扉：ページ種別の飾り（ひし形 2 個と線）。
+    # 2 結果：初出の用語の強調、出典、項目名の列の書式、折り返さない要点の 1 行。
+    overview = elements_of(scene, "overview")
+    assert overview["purpose"]["content"][0]["kind"] == "emphasis"
+    assert overview["purpose"]["sources"] == [{"bib_key": "knuth1998"}]
+    assert overview["result/output/item"]["style"]["color"].upper() == colors["item"]
+    assert overview["doubling"]["role"] == "takeaway" and overview["doubling"]["style"]["word_wrap"] is False
+
+    # 3・8 章扉：ページ種別の飾り（ひし形 2 個と線）。副題は置かない。
     for slide_id in ("idea", "cost"):
+        assert {key for key in elements_of(scene, slide_id) if not key.startswith("_theme")} == set()
         decorations = {
             key: element
             for key, element in elements_of(scene, slide_id).items()
@@ -135,9 +157,13 @@ def test_binary_search_example_covers_features():
             "diamond"
         ] * 2
 
-    # 3 分岐：記法で書いた文、内容から決める高さ、数式を含まないまとまり（PowerPoint のグループ）と間隔付きの矢印。
+    # 4 分岐：記法で書いた文、定義の枠と手順の箱（辺ごとの余白）、数式を含まないまとまり（PowerPoint のグループ）と間隔付きの矢印。
     branching = elements_of(scene, "branching")
-    assert has_math(branching["premise"]) and branching["premise"]["sources"] == [{"bib_key": "knuth1998"}]
+    assert has_math(branching["purpose"]) and branching["range"]["content"][0]["kind"] == "emphasis"
+    assert branching["range"]["style"]["fill"].upper() == colors["definition_fill"]
+    assert branching["steps"]["style"]["fill"].upper() == colors["step_fill"]
+    padding = branching["range"]["style"]["padding_pt"]
+    assert isinstance(padding, dict) and len(set(padding.values())) > 1
     assert branching["decision"]["pptx_group"] is True
     parts = descendants(branching, "decision")
     assert not any(has_math(element) for element in parts)
@@ -147,13 +173,13 @@ def test_binary_search_example_covers_features():
     assert {"not_less", "less", "left_update", "right_update"} <= set(branching)
     assert all(has_math(branching[name]) for name in ("not_less", "less", "left_update", "right_update"))
 
-    # 4 推移：見出しも数式の表（見出しの書式と交互の塗り）、key_id で作る状態図、半開区間の数式（数字の間は \, で区切る）。
+    # 5 推移：前のページを確認する枠、見出しも数式の表、key_id で作る状態図、半開区間の数式（数字の間は \, で区切る）。
     trace = elements_of(scene, "trace")
+    assert trace["rule"]["role"] == "recall" and trace["rule"]["style"]["fill"].upper() == colors["recall_fill"]
     headers = [element for key, element in trace.items() if key.startswith("values/_header/")]
     assert len(headers) == 9 and all(has_math(element) for element in headers)
     assert {element["style"]["fill"].upper() for element in headers} == {colors["primary"]}
-    bands = [trace[f"values/{row}/i_0"]["style"]["fill"].upper() for row in ("value", "test")]
-    assert bands == [colors["background"], colors["surface"]]
+    assert has_math(trace["values/value/i_0"])
     assert trace["states"]["pptx_group"] is True
     states = descendants(trace, "states")
     assert not any(has_math(element) for element in states)
@@ -165,26 +191,29 @@ def test_binary_search_example_covers_features():
         for fragment in element.get("content", ())
     )
 
-    # 5 区間：3 つの区間の数式の箱と、辺の上の位置（at=0）と間隔を指定した矢印 2 本。
+    # 6 区間：3 つの区間の数式の箱と、辺の上の位置（at=0）と間隔を指定した矢印 2 本。
     invariant = elements_of(scene, "invariant")
     assert [texts(invariant[name]) for name in ("below", "range", "above")] == ["[0, l)", "[l, r)", "[r, n)"]
     boundaries = [element for element in invariant.values() if element["kind"] == "arrow"]
     assert len(boundaries) == 2
     assert all(arrow["end_ref"]["at"] == 0 and arrow["end_ref"]["gap"] == 4 for arrow in boundaries)
 
-    # 7 漸化式：積み上げ、役割 equation の左揃えと中央揃え、伸びる床関数、\text、出典、辺ごとの余白。
+    # 7 まとめ：項目名と、本編と同じ文。
+    summary = elements_of(scene, "idea_summary")
+    assert summary["range_item"]["role"] == "item" and texts(summary["steps"]) == texts(branching["steps"])
+    assert texts(summary["conclusion"]) == texts(invariant["conclusion"])
+
+    # 9 漸化式：積み上げ、役割 equation の左揃えと中央揃え、伸びる床関数、出典。
     recurrence = elements_of(scene, "recurrence")
     equations = [element for element in recurrence.values() if element["kind"] == "equation"]
     assert {element["role"] for element in equations} == {"equation"}
     assert {element["style"]["align"] for element in equations} == {"left", "center"}
     assert any(r"\left\lfloor" in texts(element) for element in equations)
-    assert any(r"\text{回}" in texts(element) for element in equations)
     assert all("layout_bounds" in element for element in recurrence.values() if not element["id"].startswith("_theme"))
     assert recurrence["relation"]["sources"] == [{"bib_key": "knuth1998"}]
-    padding = recurrence["meaning"]["style"]["padding_pt"]
-    assert isinstance(padding, dict) and len(set(padding.values())) > 1
+    assert recurrence["worst"]["style"]["fill"].upper() == colors["definition_fill"]
 
-    # 8 図：SVG の図（ベクターの埋め込み、代替テキスト、元資料の出典）、使う場所を限った役割、凡例、許容の宣言。
+    # 10 図：SVG の図（ベクターの埋め込み、代替テキスト、元資料の出典）、使う場所を限った役割、線に添えたラベル、許容の宣言。
     growth = elements_of(scene, "growth")
     chart = growth["chart"]
     assert Path(chart["path"]).name == "comparisons.svg" and chart.get("page") is None and chart["vector"] is True
@@ -192,26 +221,25 @@ def test_binary_search_example_covers_features():
     assert slides["growth"]["allow_roles"] == ["chart_label"]
     assert project.theme["roles"]["chart_label"]["restricted"] is True
     assert {growth[name]["role"] for name in ("x_label", "y_label")} == {"chart_label"}
-    assert growth["legend"]["pptx_group"] is True
-    assert "※" in texts(growth["computed"])
+    assert "legend" not in growth and "computed" not in growth
+    assert texts(growth["linear_value"]).startswith("線形探索") and texts(growth["binary_value"]).startswith("二分探索")
     declared = {
         ("growth", item["code"], frozenset({item["element_id"], item["related_element_id"]}))
         for item in slides["growth"]["allowed_warnings"]
     }
     assert declared == DECLARED
 
-    # 9 比較：枠線付きの表（列と行の書式、数式だけのセルの役割）、強調、リンク、計測した寸法の箱。
+    # 11 比較：枠線付きの表（列と行の書式、数式だけのセルの役割）と要点の 1 行。
     comparison = elements_of(scene, "comparison")
     cells = [element for key, element in comparison.items() if key.startswith("methods/")]
     assert all(element["style"]["line_color"] for element in cells)
     assert comparison["methods/worst/binary"]["role"] == "table_math"
     assert comparison["methods/premise/item"]["style"]["align"] == "left"
     assert comparison["methods/million/linear"]["style"]["fill"].upper() == colors["surface"]
-    assert any(fragment["kind"] == "emphasis" for fragment in comparison["takeaway"]["content"])
-    links = [fragment["link"] for fragment in comparison["library"]["content"] if fragment.get("link")]
-    assert links == ["https://docs.python.org/3/library/bisect.html"]
+    assert comparison["sorted"]["role"] == "takeaway" and "library" not in comparison
+    assert texts(elements_of(scene, "cost_summary")["sorted"]) == texts(comparison["sorted"])
 
-    # 10 文献：文献キーごとの項目と出典。文献のページは数式の候補の検査から外す。
+    # 13 文献：文献キーごとの項目と出典。文献のページは数式の候補の検査から外す。
     references = elements_of(scene, "references")
     assert [element["sources"] for key, element in references.items() if key.startswith("entries/")] == [
         [{"bib_key": "knuth1998"}],
@@ -233,11 +261,11 @@ def test_binary_search_builds_selected_chapters():
     """--slides で選んだページを含む章だけを作る（context.selected）。番号の指定では全ページを作る。"""
     pytest.importorskip("bibtexparser")
     _, scene = construct_example("binary_search", selection="trace")
-    assert [slide["id"] for slide in scene["slides"]] == ["idea", "branching", "trace", "invariant"]
+    assert [slide["id"] for slide in scene["slides"]] == ["idea", "branching", "trace", "invariant", "idea_summary"]
     _, scene = construct_example("binary_search", selection="cover,references")
-    assert [slide["id"] for slide in scene["slides"]] == ["cover", "references"]
+    assert [slide["id"] for slide in scene["slides"]] == ["cover", "overview", "references"]
     _, scene = construct_example("binary_search", selection="growth")
-    assert [slide["id"] for slide in scene["slides"]] == ["cost", "recurrence", "growth", "comparison"]
+    assert [slide["id"] for slide in scene["slides"]] == ["cost", "recurrence", "growth", "comparison", "cost_summary"]
     _, scene = construct_example("binary_search", selection="3")
     assert tuple(slide["id"] for slide in scene["slides"]) == PAGES
 

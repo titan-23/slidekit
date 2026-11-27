@@ -11,5 +11,3 @@ dist/
 **/out/
 environment.local.toml
 .slidekit-export.lock
-
-memo.md

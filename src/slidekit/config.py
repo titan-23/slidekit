@@ -81,7 +81,9 @@ def _local_path(value, base):
 def _check_resource(project, path):
     """ライブラリと実行環境の入力が、出力先と重ならないことを確かめる。"""
     path = Path(path).resolve()
-    if str(path) in project.config["deliverables"].values() or _within(path, project.output_dir):
+    if any(_within(path, Path(dest)) for dest in project.config.get("deliverables", {}).values()) or _within(
+        path, project.output_dir
+    ):
         raise ValueError(f"ライブラリ・実行環境の入力と出力先が重複しています: {path}")
     return path
 
@@ -152,7 +154,7 @@ class Project:
         if not path.is_file():
             raise FileNotFoundError(f"入力ファイルが見つかりません: {path}")
         destinations = (Path(p) for p in self.config.get("deliverables", {}).values())
-        if any(path == destination for destination in destinations) or _within(path, self.output_dir):
+        if any(_within(path, destination) for destination in destinations) or _within(path, self.output_dir):
             raise ValueError(f"出力先を入力として使うことはできません: {path}")
         self.input_files[str(path)] = file_hash(path)
         return path
@@ -249,6 +251,11 @@ def _environment_paths(data, base, name):
             if not folder.is_dir():
                 problems.append(Problem(name, "font_directories", f"のフォルダーがありません: {folder}"))
             data["font_directories"].append(str(folder))
+    browser = data.get("browser")
+    if isinstance(browser, dict) and _is_local(browser.get("path")):
+        value = browser["path"]
+        if not re.match(r"^[A-Za-z]:", value):
+            browser["path"] = str(_local_path(value, base))
     powerpoint = data.get("powerpoint")
     value = powerpoint.get("powershell") if isinstance(powerpoint, dict) else None
     if _is_local(value) and ("/" in value or "\\" in value) and not re.match(r"^[A-Za-z]:", value):
@@ -542,6 +549,27 @@ def _settings(kind, value, root, roots, problems):
     return merge(data, own), source, True
 
 
+def project_format(path):
+    """実行を扱うコマンドで、フォントや素材を読み込まずに継承後の形式だけを調べる。"""
+    path = Path(path).resolve()
+    if path.is_dir():
+        path /= "deck.toml"
+    if path.is_file():
+        chain, _, _ = _read_chain(path)
+        return next((data["format"] for _, data in chain if "format" in data), "pptx")
+    return "pptx"
+
+
+def unsupported_html(command):
+    return {
+        "command": command,
+        "status": "failed",
+        "exception": "InputError",
+        "exit_code": 2,
+        "message": f"HTML 資料では {command} は未対応です。layout で静的検査ができます",
+    }
+
+
 def load_project(path) -> Project:
     path = Path(path).expanduser().resolve()
     if path.is_dir():
@@ -562,22 +590,24 @@ def load_project(path) -> Project:
     # 後の resolve_input が示す。
     theme, theme_source, theme_loaded = _settings("theme", config.get("theme"), root, roots, problems)
     theme_file = _display(theme_source or _bundled("theme"), root)
-    if theme_loaded:
+    html = config.setdefault("format", "pptx") == "html"
+    if theme_loaded and not html:
         problems += schema.check_theme_references(theme, file=theme_file)
     rules, rules_source, rules_loaded = _settings("rules", config.get("rules"), root, roots, problems)
-    if theme_loaded and rules_loaded:
+    if theme_loaded and rules_loaded and not html:
         problems += schema.check_rules_references(rules, theme, file=_display(rules_source or _bundled("rules"), root))
-    common = _common_environment_path()
-    environment_paths = [common] if common else []
-    override, readable = _readable(config.get("environment_override"), root, roots)
-    if readable:
-        environment_paths.append(override)
-    # 上書きの設定を読めなければ、重ねた後の書体を確かめない（同じ理由）。
-    environment, found = _environment_settings(
-        environment_paths, root, complete=readable or "environment_override" not in config
-    )
-    problems += found
-    if not problems:
+    if config["format"] in schema.FORMATS:
+        common = _common_environment_path()
+        environment_paths = [common] if common else []
+        override, readable = _readable(config.get("environment_override"), root, roots)
+        if readable:
+            environment_paths.append(override)
+        # 上書きの設定を読めなければ、重ねた後の書体を確かめない（同じ理由）。
+        environment, found = _environment_settings(
+            environment_paths, root, complete=readable or "environment_override" not in config
+        )
+        problems += found
+    if not problems and not html:
         problems += _resolve_roles(theme, theme_file)
     if problems:
         raise SettingsError(problems)
@@ -595,7 +625,8 @@ def load_project(path) -> Project:
         # 2. パスの解決、参照範囲・出力先の確認と入力の追跡。
         config.setdefault("schema_version", 1)
         config.setdefault("entrypoint", "slides.py:build")
-        config["size"] = _size(config.get("size", "16:9"))
+        if not html:
+            config["size"] = _size(config.get("size", "16:9"))
         config["metadata"] = config.get("metadata", {})
         entrypoint = config["entrypoint"]
         inputs = merge(
@@ -611,29 +642,69 @@ def load_project(path) -> Project:
         if output_dir.is_file() or output_dir == root or _within(root, output_dir):
             raise ValueError("資料ディレクトリまたはその親を出力先にはできません")
         deliverables = merge(
-            {
-                "pptx": "presentation.pptx",
-                "pdf": "presentation.pdf",
-                "notes": "speaker_notes.md",
-                "record": "deliverables.json",
-            },
+            (
+                {"html": "html", "pdf": "document.pdf", "record": "deliverables.json"}
+                if html
+                else {
+                    "pptx": "presentation.pptx",
+                    "pdf": "presentation.pdf",
+                    "notes": "speaker_notes.md",
+                    "record": "deliverables.json",
+                }
+            ),
             config.get("deliverables", {}),
         )
+        if html and (root / Path(deliverables["html"]).expanduser()).is_symlink():
+            raise ValueError("HTML の完成物の保存先にはリンクを指定できません")
         config["deliverables"] = {name: str(_local_path(value, root)) for name, value in deliverables.items()}
-        destinations = list(map(Path, config["deliverables"].values()))
+        folder = Path(config["deliverables"]["html"]) if html else None
+        destinations = list(map(Path, config.get("deliverables", {}).values()))
         if len(set(destinations)) != len(destinations) or any(
-            _within(p, output_dir) or p.is_dir() for p in destinations
+            _within(p, output_dir) or _within(output_dir, p) or (p.is_file() if p == folder else p.is_dir())
+            for p in destinations
         ):
             raise ValueError("完成物の保存先同士、実行ディレクトリとの重複は指定できません")
         if any(_within(a, b) or _within(b, a) for i, a in enumerate(destinations) for b in destinations[i + 1 :]):
             raise ValueError("完成物の保存先に親子のパスを指定できません")
         project = Project(path, root, config, theme, rules, {}, output_dir=output_dir)
         for file in files:
-            if file in destinations or _within(file, output_dir):
+            if any(_within(file, dest) for dest in destinations) or _within(file, output_dir):
                 raise ValueError("資料設定と保存先が重複しています")
             project.input_files[str(file)] = file_hash(file)
-        config["math"] = merge({"fallback": "off", "fallback_scale": 4, "functions": []}, config.get("math", {}))
-        config["images"] = merge({"raster_scale": 2, "vector": False}, config.get("images", {}))
+        if html:
+            config.setdefault("math", {}).setdefault("functions", [])
+            theme["html"] = merge(
+                {
+                    "width_px": 960,
+                    "font_size_px": 16,
+                    "min_font_size_px": 11,
+                    "line_height": 1.7,
+                    "subset_fonts": True,
+                    # 既定はダーク。ライトの配色は [colors]、ダークの配色は下の値に [html.dark_colors] を重ねる
+                    "color_scheme": "dark",
+                    "dark_colors": {
+                        # 背景は、ブラウザーがダークの配色で印刷用 PDF の余白に使用する色と同じにする
+                        "background": "121212",
+                        "panel": "1B1F25",
+                        "text": "E4E6EB",
+                        "primary": "8AB4F8",
+                        "accent": "F28B82",
+                        "muted": "A9B1BC",
+                        "line": "4A5361",
+                        "surface": "262C35",
+                    },
+                    "fonts": {
+                        "body": ["Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", "sans-serif"],
+                        "code": ["Consolas", "Menlo", "DejaVu Sans Mono", "monospace"],
+                        "math": ["Cambria Math", "STIX Two Math", "Latin Modern Math", "math"],
+                    },
+                    "font_files": {},
+                },
+                theme.get("html", {}),
+            )
+        else:
+            config["math"] = merge({"fallback": "off", "fallback_scale": 4, "functions": []}, config.get("math", {}))
+            config["images"] = merge({"raster_scale": 2, "vector": False}, config.get("images", {}))
         for kind, source in (("theme", theme_source), ("rules", rules_source)):
             _track_resource(project, _bundled(kind))
             config[kind] = str(resolve(source, kind)) if source else BUNDLED[kind][1]
@@ -667,17 +738,23 @@ def load_project(path) -> Project:
             if (
                 _within(asset_dir, output_dir)
                 or _within(output_dir, asset_dir)
-                or any(_within(p, asset_dir) for p in destinations)
+                or any(_within(p, asset_dir) or _within(asset_dir, p) for p in destinations)
             ):
                 raise ValueError("素材と出力先の範囲が重複しています")
             asset_dirs.append(str(asset_dir))
         inputs["asset_dirs"] = asset_dirs
-        where["key"] = "template"
-        _template(project)
-        where["key"] = ""
+        if not html:
+            where["key"] = "template"
+            _template(project)
+            where["key"] = ""
         if config.get("environment_override"):
             config["environment_override"] = str(resolve(config["environment_override"], "environment_override"))
-        project.environment = _load_environment(project, environment, environment_paths)
+        if html:
+            for path in environment_paths:
+                _track_resource(project, path)
+            project.environment = environment
+        else:
+            project.environment = _load_environment(project, environment, environment_paths)
     except InputError:
         raise
     except (OSError, ValueError) as error:

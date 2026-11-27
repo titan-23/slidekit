@@ -1,0 +1,39 @@
+{
+  "artifacts": {
+    "../binary_search.pdf": "1aec025f10d3a24d695a9ea588f2573a219deba3eb861c196a82eab50c68e094",
+    "../html/assets/db2d53ea6812ab009b388b18.css": "db6f7ab844d58a89ff48f50c841c60a60220ced15a5a8713364630090a148994",
+    "../html/assets/slidekit.css": "47f7a367ca2b9ceb085e14edc00e56f9a029544bc649bcc3e0e5d89f4508f516",
+    "../html/assets/slidekit.js": "92530696df13971c2d88a96fba0ba00744291e8b60ddd1c7caa8b8a86262ee5c",
+    "../html/index.html": "33ff9722536db290a102dec4580cccd1d81944b7c0cd66b6b7cd2b9758ce9b12"
+  },
+  "exported_at": "2026-11-27T21:46:08.864718+00:00",
+  "final_check": {
+    "checked_at": "2026-11-27T21:46:08.861962+00:00",
+    "sha256": "78d9fe988ed2cd1863109c7bdf0b065bb1a2be46a2a2faa26d2e5ba87a71826c",
+    "summary": {
+      "errors": 0,
+      "reviewers": [
+        "Claude（AI）",
+        "Codex"
+      ],
+      "reviews": {
+        "carried": 6,
+        "renumbered": 0,
+        "required": 13,
+        "satisfied": 13
+      },
+      "warnings": {
+        "accepted": 0,
+        "declared": 0,
+        "total": 0,
+        "unaccepted": 0
+      }
+    }
+  },
+  "manifest_hash": "a8e9d4358e3d5db899601e87182324950e3fa6f84ce275b8090fa51550759230",
+  "project": "deck.toml",
+  "review_hash": "9824508be2341f5926090352493fff0cb154b1944059d853a95a5e7c1a898688",
+  "run": "out/runs/0019",
+  "run_id": "0019",
+  "schema_version": 2
+}

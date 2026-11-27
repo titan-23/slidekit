@@ -859,7 +859,83 @@ class Deck:
         return scene
 
 
-class Slide:
+class _WarningDeclarations:
+    _html_warnings = False
+
+    # ---- 警告の許容の宣言 ----
+
+    def allow_warning(self, code, *, element=None, related=None, reason):
+        """このページの警告 code を、理由を付けて許容すると宣言する。宣言した警告は、確認記録なしで最終検査を通る。
+
+        element・related は要素か要素の識別子で、related は組の警告（element_overlap など）だけに指定できる。
+        組の警告では element が必須である。それ以外の警告で element を省くと、そのページの同じ種類の警告すべてが対象になる。
+        宣言の誤りは集めず、常にその場で `InputError` にする（許容の範囲が変わらないように）。
+        """
+        # 診断の表はここで読み込む（`import slidekit` が読み込むと `python -m slidekit.diagnostics` が警告を出すため）。
+        from .diagnostics import DIAGNOSTICS, WARNING_CODES
+
+        warning_codes = (
+            WARNING_CODES if self._html_warnings else {name for name in WARNING_CODES if not name.startswith("html_")}
+        )
+        context = f"ページ {self.id}"
+
+        def failure(message, **details):
+            return InputError(f"{context}: {message}", code="input_error", slide_id=self.id, **details)
+
+        if not isinstance(code, str) or code not in warning_codes:
+            if isinstance(code, str) and code in DIAGNOSTICS and DIAGNOSTICS[code].severity == "error":
+                raise failure(f"エラーは許容できない: {code}", diagnostic=code)
+            raise failure(
+                f"許容できる警告の種類ではない: {_shown(code)}{styles.format_candidates(styles.suggest(code, warning_codes))}",
+                diagnostic=_shown(code),
+            )
+        pair = DIAGNOSTICS[code].evidence.pair
+        element_id = self._declared_target(element, "element", failure)
+        related_id = self._declared_target(related, "related", failure)
+        if pair and element_id is None:
+            raise failure(
+                f"{code} は 2 つの要素の組の警告なので、element に対象の要素を指定してください（ページ全体には宣言できません）",
+                diagnostic=code,
+            )
+        if related_id is not None and not pair:
+            pairs = sorted(name for name in warning_codes if DIAGNOSTICS[name].evidence.pair)
+            raise failure(f"related は組の警告（{'、'.join(pairs)}）だけに指定できます: {code}", diagnostic=code)
+        if related_id is not None and related_id == element_id:
+            raise failure(f"element と related に同じ要素を指定しています: {element_id}", diagnostic=code)
+        if not isinstance(reason, str) or not reason.strip():
+            raise failure(f"reason に許容する理由を書いてください: {_shown(reason)}", diagnostic=code)
+        targets = {element_id, related_id}
+        if any(
+            item["code"] == code and {item["element_id"], item["related_element_id"]} == targets
+            for item in self._allowed_warnings
+        ):
+            raise failure(f"同じ警告の許容がすでに宣言されています: {code}", diagnostic=code)
+        frame = sys._getframe(1)
+        self._allowed_warnings.append(
+            {
+                "code": code,
+                "element_id": element_id,
+                "related_element_id": related_id,
+                "reason": reason,
+                "location": self._location(frame.f_code.co_filename, frame.f_lineno),
+            }
+        )
+
+    def _location(self, filename, line) -> str:
+        """宣言した場所。資料のディレクトリからの相対パスと行（資料の外なら絶対パス）。"""
+        path = Path(filename)
+        root = getattr(self.project, "root", None)
+        if root is not None and path.is_absolute():
+            try:
+                relative = Path(os.path.relpath(path, Path(root)))
+            except ValueError:
+                relative = path
+            if not str(relative).startswith(".."):
+                path = relative
+        return f"{path.as_posix()}:{line}"
+
+
+class Slide(_WarningDeclarations):
     def __init__(
         self,
         deck,
@@ -2501,62 +2577,6 @@ class Slide:
             result.append(element)
         return result
 
-    # ---- 警告の許容の宣言 ----
-
-    def allow_warning(self, code, *, element=None, related=None, reason):
-        """このページの警告 code を、理由を付けて許容すると宣言する。宣言した警告は、確認記録なしで最終検査を通る。
-
-        element・related は要素か要素の識別子で、related は組の警告（element_overlap など）だけに指定できる。
-        組の警告では element が必須である。それ以外の警告で element を省くと、そのページの同じ種類の警告すべてが対象になる。
-        宣言の誤りは集めず、常にその場で `InputError` にする（許容の範囲が変わらないように）。
-        """
-        # 診断の表はここで読み込む（`import slidekit` が読み込むと `python -m slidekit.diagnostics` が警告を出すため）。
-        from .diagnostics import DIAGNOSTICS, WARNING_CODES
-
-        context = f"ページ {self.id}"
-
-        def failure(message, **details):
-            return InputError(f"{context}: {message}", code="input_error", slide_id=self.id, **details)
-
-        if not isinstance(code, str) or code not in WARNING_CODES:
-            if isinstance(code, str) and code in DIAGNOSTICS and DIAGNOSTICS[code].severity == "error":
-                raise failure(f"エラーは許容できない: {code}", diagnostic=code)
-            raise failure(
-                f"許容できる警告の種類ではない: {_shown(code)}{styles.format_candidates(styles.suggest(code, WARNING_CODES))}",
-                diagnostic=_shown(code),
-            )
-        pair = DIAGNOSTICS[code].evidence.pair
-        element_id = self._declared_target(element, "element", failure)
-        related_id = self._declared_target(related, "related", failure)
-        if pair and element_id is None:
-            raise failure(
-                f"{code} は 2 つの要素の組の警告なので、element に対象の要素を指定してください（ページ全体には宣言できません）",
-                diagnostic=code,
-            )
-        if related_id is not None and not pair:
-            pairs = sorted(name for name in WARNING_CODES if DIAGNOSTICS[name].evidence.pair)
-            raise failure(f"related は組の警告（{'、'.join(pairs)}）だけに指定できます: {code}", diagnostic=code)
-        if related_id is not None and related_id == element_id:
-            raise failure(f"element と related に同じ要素を指定しています: {element_id}", diagnostic=code)
-        if not isinstance(reason, str) or not reason.strip():
-            raise failure(f"reason に許容する理由を書いてください: {_shown(reason)}", diagnostic=code)
-        targets = {element_id, related_id}
-        if any(
-            item["code"] == code and {item["element_id"], item["related_element_id"]} == targets
-            for item in self._allowed_warnings
-        ):
-            raise failure(f"同じ警告の許容がすでに宣言されています: {code}", diagnostic=code)
-        frame = sys._getframe(1)
-        self._allowed_warnings.append(
-            {
-                "code": code,
-                "element_id": element_id,
-                "related_element_id": related_id,
-                "reason": reason,
-                "location": self._location(frame.f_code.co_filename, frame.f_lineno),
-            }
-        )
-
     def _declared_target(self, value, name, failure):
         if value is None:
             return None
@@ -2567,19 +2587,6 @@ class Slide:
         if isinstance(value, str) and value.strip():
             return value
         raise failure(f"{name} は要素か要素の識別子で指定してください: {_shown(value)}")
-
-    def _location(self, filename, line) -> str:
-        """宣言した場所。資料のディレクトリからの相対パスと行（資料の外なら絶対パス）。"""
-        path = Path(filename)
-        root = getattr(self.project, "root", None)
-        if root is not None and path.is_absolute():
-            try:
-                relative = Path(os.path.relpath(path, Path(root)))
-            except ValueError:
-                relative = path
-            if not str(relative).startswith(".."):
-                path = relative
-        return f"{path.as_posix()}:{line}"
 
     # ---- 場面のページ ----
 

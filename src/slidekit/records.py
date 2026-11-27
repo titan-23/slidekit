@@ -496,6 +496,8 @@ def _same_project(first: dict, second: dict) -> bool:
     資料の場所が同じか、実行保存先から見た資料の場所が同じなら同じ資料とする。資料のディレクトリを実行保存先ごと移すと、
     移す前の実行の資料の場所（絶対パス）は変わるが、実行保存先から見た場所は変わらない。
     """
+    if first.get("format", "pptx") != second.get("format", "pptx"):
+        return False
     if first.get("project") == second.get("project"):
         return True
     place = _project_place(first)
@@ -548,6 +550,26 @@ def _missing_manifest(run: Path) -> str:
     if state["state"] == "unknown":
         return f"生成記録がない（{state['reason']}）: {run}"
     return f"生成記録がない: {run}"
+
+
+def _html(manifest: dict) -> bool:
+    return manifest.get("format") == "html"
+
+
+def _format_fields(manifest):
+    return {"format": "html"} if _html(manifest) else {}
+
+
+def _renderer(manifest: dict) -> str:
+    return "chrome" if _html(manifest) else "powerpoint"
+
+
+def _variant(manifest: dict, variant: str) -> str:
+    if _html(manifest):
+        if variant == "fallback":
+            raise RecordError("HTML 資料の表示方法には standard または all を指定する")
+        return "standard"
+    return variant
 
 
 def _manifest(run: Path) -> dict:
@@ -634,7 +656,22 @@ def _issue(code: str, message: str, **details: Any) -> dict:
 def _artifact_issues(run: Path, manifest: dict) -> list[dict]:
     issues = []
     if manifest["status"] == "built":
-        for missing in sorted(_CORE_ARTIFACTS - set(manifest["artifacts"])):
+        core = _CORE_ARTIFACTS
+        if _html(manifest):
+            core = {"html/index.html", "layout.json", "diagnostics.json"}
+            if manifest["mode"] != "draft":
+                core.update({"deck.pdf", "renders/chrome/standard/contact-001.png"})
+            for slide in manifest["slides"]:
+                visual = (slide.get("visuals") or {}).get("chrome:standard") or {}
+                if visual.get("path"):
+                    core.add(visual["path"])
+            if (run / "html").is_symlink():
+                issues.append(_issue("artifact_changed", "HTML フォルダーがリンクに変わっている", path="html"))
+            for path in (run / "html").rglob("*"):
+                name = path.relative_to(run).as_posix()
+                if path.is_symlink() or not path.is_dir() and name not in manifest["artifacts"]:
+                    issues.append(_issue("artifact_changed", "HTML に生成記録と異なるファイルがある", path=name))
+        for missing in sorted(core - set(manifest["artifacts"])):
             issues.append(_issue("artifact_unrecorded", "必須成果物が生成記録にない", path=missing))
     for name, expected in manifest["artifacts"].items():
         try:
@@ -1016,7 +1053,9 @@ def _valid_copy(run: Path, state: _Run, record: dict, cache: dict) -> tuple[bool
         return False, "引き継ぎ元の記録が欠落または変更されている"
     if original.get("source") is not None:
         return False, "引き継ぎ元が人の記録した元の記録でない"
-    if original.get("kind") == "overview":
+    if not _same_project(origin_state.manifest, state.manifest):
+        return False, "引き継ぎ元の資料または形式が異なる"
+    if original.get("kind") == "overview" and not _html(state.manifest):
         return False, "一覧画像の確認は引き継げない"
     same_target = (
         _diagnostic_key(original) == _diagnostic_key(record)
@@ -1040,7 +1079,7 @@ def _valid_copy(run: Path, state: _Run, record: dict, cache: dict) -> tuple[bool
     problem = _record_problem(origin_state, original)
     if problem:
         return False, f"引き継ぎ元: {problem}"
-    if record["kind"] == "visual":
+    if record["kind"] == "visual" and not _html(state.manifest):
         problem = _render_check_problem(record, origin_state, state)
         if problem:
             return False, problem
@@ -1300,6 +1339,7 @@ def _evaluate(run: Path, cache: dict, *, final: bool) -> dict:
         reviews, counts, reviewers = progress.counts["reviews"], progress.counts["warnings"], progress.reviewers
     numbers = _numbers(manifest)
     return {
+        **_format_fields(manifest),
         "command": "check",
         "schema_version": SCHEMA_VERSION,
         "build": str(run),
@@ -1324,8 +1364,9 @@ def _blocking(state: _Run, *, final: bool) -> list[dict]:
     if state.manifest["status"] != "built":
         blocking.append(_issue("build_incomplete", "生成が完了していない"))
     if final and not state.manifest["exportable"]:
+        unit = "ページ"
         blocking.append(
-            _issue("build_not_exportable", "下書き・部分生成の実行は完成物にできない。全ページを通常の生成で作り直す")
+            _issue("build_not_exportable", f"下書き・部分生成の実行は完成物にできない。全{unit}を通常の生成で作り直す")
         )
     return blocking
 
@@ -1447,7 +1488,7 @@ def _select_slides(spec: str, manifest: dict) -> list[str]:
         raise RecordError(str(error)) from error
 
 
-def _groups_for(kinds: list[str], variant: str) -> list[tuple]:
+def _groups_for(kinds: list[str], variant: str, renderer: str) -> list[tuple]:
     """記録する（種類、表示ソフト、表示方法）の組。値は確認対象の kind・renderer・variant と同じで、
     内容の確認では表示ソフトと表示方法が None である。"""
     groups = []
@@ -1458,7 +1499,7 @@ def _groups_for(kinds: list[str], variant: str) -> list[tuple]:
         if kind == "overview" and variant == "fallback":
             raise RecordError("一覧画像の確認は標準表示だけである。--variant fallback と組み合わせない")
         variants = ["standard"] if kind == "overview" else (list(_VARIANTS) if variant == "all" else [variant])
-        groups.extend((kind, "powerpoint", value) for value in variants)
+        groups.extend((kind, renderer, value) for value in variants)
     return groups
 
 
@@ -1489,7 +1530,8 @@ def _record_targets(
         raise RecordError("--status-id は --slides pending と組み合わせる")
     if page_kinds and text in _KEYWORDS:
         _check_spec(text, manifest)
-    groups = _groups_for(kinds, variant)
+    variant = _variant(manifest, variant)
+    groups = _groups_for(kinds, variant, _renderer(manifest))
     if page_kinds and text == "pending":
         if len(kinds) != 1 or variant == "all":
             raise RecordError("pending は種類・表示方法を一つずつ指定する")
@@ -1598,7 +1640,7 @@ def record_review(
         review["records"].extend(records)
         write_json(run / "review.json", review)
         remaining = _remaining(run, cache)
-    return _recorded(run, batch, records, targets, notices, remaining)
+    return {**_format_fields(state.manifest), **_recorded(run, batch, records, targets, notices, remaining)}
 
 
 def _recorded(run: Path, batch: str, records: list[dict], targets: list[dict], notices: list, remaining: dict) -> dict:
@@ -1673,7 +1715,7 @@ def record_pending(
         review["records"].extend(records)
         write_json(run / "review.json", review)
         remaining = _remaining(run, cache)
-    return _recorded(run, batch, records, targets, notices, remaining)
+    return {**_format_fields(state.manifest), **_recorded(run, batch, records, targets, notices, remaining)}
 
 
 def accept_warnings(
@@ -1778,6 +1820,7 @@ def accept_warnings(
         review["records"].extend(records)
         write_json(run / "review.json", review)
     return {
+        **_format_fields(state.manifest),
         "command": "review accept",
         "status": "accepted",
         "exit_code": 0,
@@ -1885,6 +1928,7 @@ def revoke_review(run: Any, record_id: Any, reviewer: str, reason: str, *, proje
         review["records"].extend(revokes)
         write_json(run / "review.json", review)
     return {
+        **_format_fields(state.manifest),
         "command": "review revoke",
         "status": "revoked",
         "exit_code": 0,
@@ -1946,7 +1990,7 @@ def carry_reviews(source: Any, target: Any, *, project: Any = None) -> dict:
             kind = record.get("kind")
             if kind == "revoke":
                 continue
-            if kind == "overview":
+            if kind == "overview" and not _html(new.manifest):
                 skip(record, "一覧画像の確認は実行ごとに必要である")
                 continue
             valid, reason = _valid_record(source, record, cache)
@@ -1957,7 +2001,10 @@ def carry_reviews(source: Any, target: Any, *, project: Any = None) -> dict:
                 skip(record, "警告の対象または証拠が一致しない")
                 continue
             if kind != "accept" and not _record_matches(record, new.manifest):
-                skip(record, "ページの確認対象または証拠が一致しない")
+                skip(
+                    record,
+                    "ページの確認対象または証拠が一致しない",
+                )
                 continue
             origin, original = _original(source, record, cache)
             if origin == target:
@@ -1969,7 +2016,7 @@ def carry_reviews(source: Any, target: Any, *, project: Any = None) -> dict:
                 skip(record, "すでに引き継いでいる")
                 continue
             check = None
-            if kind == "visual":
+            if kind == "visual" and not _html(new.manifest):
                 try:
                     check = _render_check(_state(cache, origin), new, record)
                 except (OSError, ValueError) as error:
@@ -1987,8 +2034,21 @@ def carry_reviews(source: Any, target: Any, *, project: Any = None) -> dict:
             current["records"].append(copy)
             carried.add(reference)
             added.append(copy)
+        comparison = {}
+        if _html(new.manifest):
+            previous = [(old, item, source) for item in old.review["records"] if _valid_record(source, item, cache)[0]]
+            comparison = {
+                "compared_run": source.name,
+                "environment_changes": _environment_changes(old.manifest, new.manifest),
+                "pending_reasons": [
+                    _pending_reason(item, previous, new.manifest)
+                    for item in _Progress(target, cache).missing
+                    if item["kind"] != "overview"
+                ],
+            }
         current.setdefault("carry_attempts", []).append(
             {
+                **comparison,
                 "created_at": _now(),
                 "mode": "manual",
                 "source": str(source),
@@ -1998,6 +2058,8 @@ def carry_reviews(source: Any, target: Any, *, project: Any = None) -> dict:
         )
         write_json(target / "review.json", current)
     return {
+        **_format_fields(new.manifest),
+        **comparison,
         "command": "review carry",
         "status": "carried",
         "exit_code": 0,
@@ -2072,7 +2134,7 @@ def _carry_auto(target: Path) -> dict:
     seen: set[tuple[Path, str]] = set()
     for state in candidates:
         for record in reversed(state.review["records"]):
-            if record.get("kind") not in _RECORD_KINDS or record["kind"] == "overview":
+            if record.get("kind") not in _RECORD_KINDS or (record["kind"] == "overview" and not _html(new.manifest)):
                 continue
             found = _origin_record(state.path, record, cache)
             if found is None or (found[0].path, found[1]["id"]) in seen:
@@ -2096,7 +2158,7 @@ def _carry_auto(target: Path) -> dict:
             return None
         if original.get("evidence_hash") == item["evidence_hash"]:
             return "exact"
-        if item["kind"] == "visual" and _same_body(origin.manifest, new.manifest, item):
+        if item["kind"] == "visual" and not _html(new.manifest) and _same_body(origin.manifest, new.manifest, item):
             return "footer"
         return None
 
@@ -2107,7 +2169,7 @@ def _carry_auto(target: Path) -> dict:
         if origin.manifest["evidence_version"] != version or not _same_project(origin.manifest, new.manifest):
             return "引き継ぎ元が別の資料か、証拠の形式が異なる", None
         valid, reason = _valid_record(origin.path, original, cache)
-        if not valid or original["kind"] != "visual":
+        if not valid or original["kind"] != "visual" or _html(new.manifest):
             return reason, None
         try:
             check = _render_check(origin, new, original)
@@ -2148,7 +2210,7 @@ def _carry_auto(target: Path) -> dict:
     remaining: Counter[str] = Counter()
     pending_reasons: list[dict] = []
     for required in progress.missing:
-        copy = adopt(required, False) if required["kind"] != "overview" else None
+        copy = adopt(required, False) if required["kind"] != "overview" or _html(new.manifest) else None
         if copy is None:
             remaining[required["kind"]] += 1
             if required["kind"] != "overview":
@@ -2179,6 +2241,7 @@ def _carry_auto(target: Path) -> dict:
     )
     write_json(target / "review.json", current)
     return {
+        **_format_fields(new.manifest),
         "command": "review carry",
         "status": "carried",
         "exit_code": 0,
@@ -2223,6 +2286,8 @@ def _pending_reason(required: dict, originals: list, manifest: dict) -> dict:
     entry["compared_run"] = prior.path.name
     old, new = _slide_entry(prior.manifest, required.get("slide_id")), _slide_entry(manifest, required.get("slide_id"))
     if required["kind"] == "visual":
+        if _html(manifest):
+            return {**entry, "reason": "ページの表示の変更"}
         name = f"{required.get('renderer')}:{required.get('variant')}"
         before = ((old.get("visuals") or {}).get(name) or {}).get("environment_hash")
         after = ((new.get("visuals") or {}).get(name) or {}).get("environment_hash")
@@ -2230,7 +2295,8 @@ def _pending_reason(required: dict, originals: list, manifest: dict) -> dict:
     before, after = old.get("content_parts"), new.get("content_parts")
     if not isinstance(before, dict) or not isinstance(after, dict):
         return {**entry, "reason": "内容の変更"}
-    if before.get("page") != after.get("page"):
+    page_changed = before.get("page") != after.get("page")
+    if page_changed and not _html(manifest):
         return {**entry, "reason": "本文の変更"}
     documents = sorted(
         str(name)
@@ -2241,7 +2307,7 @@ def _pending_reason(required: dict, originals: list, manifest: dict) -> dict:
         return {**entry, "reason": "元資料の変更", "documents": documents}
     if before.get("bibliography") != after.get("bibliography"):
         return {**entry, "reason": "文献項目の変更"}
-    return {**entry, "reason": "内容の変更"}
+    return {**entry, "reason": "本文の変更" if page_changed else "内容の変更"}
 
 
 def _environment_changes(before: dict, after: dict) -> list[dict]:
@@ -2253,6 +2319,14 @@ def _environment_changes(before: dict, after: dict) -> list[dict]:
         if a != b:
             changes.append({"item": item, "before": a, "after": b})
 
+    if _html(after):
+        for key, label in (("name", "ブラウザー"), ("version", "ブラウザーの版")):
+            compare(label, old.get("browser", {}).get(key), new.get("browser", {}).get(key))
+        for role in ("body", "code", "math"):
+            a, b = (env.get("html_fonts", {}).get(role, {}) for env in (old, new))
+            compare(f"フォント {role}", a.get("selected"), b.get("selected"))
+            compare(f"利用可能な書体 {role}", a.get("available"), b.get("available"))
+        return changes
     compare(
         "PowerPoint",
         ((old.get("renderers") or {}).get("powerpoint") or {}).get("version"),
@@ -2308,6 +2382,13 @@ def _review_groups(state: _Run, progress: _Progress, numbers: Mapping[str, int])
         for item in last.get("pending_reasons") or []
         if isinstance(item, dict)
     }
+    unchecked = {
+        issue["slide_id"]: [
+            target for observation in issue.get("observations", []) for target in observation.get("targets", [])
+        ]
+        for issue in state.diagnostics
+        if issue.get("code") == "html_unchecked"
+    }
     groups: dict[tuple, dict] = {}
     for required, matching in progress.reviews:
         kind, renderer, variant = required["kind"], required.get("renderer"), required.get("variant")
@@ -2333,6 +2414,8 @@ def _review_groups(state: _Run, progress: _Progress, numbers: Mapping[str, int])
                 item["reason"] = known.get("reason")
                 if known.get("documents"):
                     item["documents"] = known["documents"]
+            if slide_id in unchecked:
+                item["unchecked"] = unchecked[slide_id]
             group["pending"].append(item)
             continue
         group["satisfied"] += 1
@@ -2461,9 +2544,14 @@ def review_status(run: Any = "latest", *, project: Any = None) -> dict:
             for warning in pending_warnings
         ]
         if pending_warnings:
-            operations.append(_ALLOW_WARNING_HINT)
+            operations.append(
+                _ALLOW_WARNING_HINT.replace("slide.allow_warning", "section.allow_warning")
+                if _html(manifest)
+                else _ALLOW_WARNING_HINT
+            )
     counts = progress.counts["warnings"]
     return {
+        **_format_fields(manifest),
         "command": "review status",
         "status": status,
         "exit_code": exit_code,
@@ -2515,9 +2603,9 @@ def _same_or_contained(a: Path, b: Path) -> bool:
 
 
 def _deliverable_paths(run: Path, manifest: dict, output: Path) -> dict[str, Path]:
-    names = ("pptx", "pdf", "notes", "record")
+    names = ("html", "pdf", "record") if _html(manifest) else ("pptx", "pdf", "notes", "record")
     if set(manifest["deliverables"]) != set(names):
-        raise RecordError("完成物の保存先には pptx、pdf、notes、record の四つを指定する")
+        raise RecordError("完成物の保存先には " + "、".join(names) + " を指定する")
     paths = {}
     root = _project_root(manifest)
     forbidden = [Path(name).resolve() for name in manifest["input_files"]]
@@ -2530,7 +2618,8 @@ def _deliverable_paths(run: Path, manifest: dict, output: Path) -> dict[str, Pat
         if not raw.is_absolute():
             raise RecordError(f"完成物の保存先が絶対パスではない: {raw}")
         path = raw.resolve()
-        if path.is_dir() or any(_same_or_contained(path, other) for other in forbidden):
+        wrong_type = (raw.is_symlink() or path.exists() and not path.is_dir()) if name == "html" else path.is_dir()
+        if wrong_type or any(_same_or_contained(path, other) for other in forbidden):
             raise RecordError(f"完成物の保存先が入力または実行保存先と重複している: {path}")
         for other in [*forbidden, *paths.values()]:
             if _same_or_contained(path, other) or (path.exists() and other.exists() and path.samefile(other)):
@@ -2539,17 +2628,57 @@ def _deliverable_paths(run: Path, manifest: dict, output: Path) -> dict[str, Pat
     return paths
 
 
+def _tree_hash(folder: Path) -> str:
+    if folder.is_symlink() or not folder.is_dir():
+        raise RecordError(f"完成物のフォルダーが不正である: {folder}")
+    hashes = {}
+    for path in folder.rglob("*"):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise RecordError(f"完成物には通常のファイルとフォルダーだけを使用する: {path}")
+        if path.is_file():
+            hashes[path.relative_to(folder).as_posix()] = file_hash(path)
+    return json_digest(hashes)
+
+
+def _remove_staged(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def _restore_transaction(transaction: dict) -> None:
     # 復旧を始める前に旧版をすべて確かめる。
     for item in transaction["files"]:
         destination = Path(item["destination"])
         backup = Path(item["backup"]) if item.get("backup") else None
-        if backup and (not backup.is_file() or file_hash(backup) != item["old_hash"]):
+        digest = _tree_hash if item.get("directory") else file_hash
+        if backup and (not backup.exists() or digest(backup) != item["old_hash"]):
             raise RecordError(f"復旧用の旧版が破損している: {backup}")
-        if destination.exists() and file_hash(destination) not in {item["new_hash"], item.get("old_hash")}:
+        if (
+            item.get("displaced")
+            and Path(item["displaced"]).exists()
+            and digest(Path(item["displaced"])) != item["old_hash"]
+        ):
+            raise RecordError(f"退避した完成物が変更されているため、自動復旧できない: {destination}")
+        if destination.exists() and digest(destination) not in {item["new_hash"], item.get("old_hash")}:
             raise RecordError(f"中断後に完成物が変更されているため、自動復旧できない: {destination}")
     for item in transaction["files"]:
         destination = Path(item["destination"])
+        if item.get("directory"):
+            temporary = Path(item["temporary"])
+            displaced = Path(item["displaced"])
+            if displaced.exists() or not destination.exists() or _tree_hash(destination) != item.get("old_hash"):
+                if destination.exists():
+                    _remove_staged(temporary)
+                    os.replace(destination, temporary)
+                if item.get("backup"):
+                    if not displaced.exists():
+                        shutil.copytree(item["backup"], displaced)
+                    os.replace(displaced, destination)
+            _remove_staged(temporary)
+            _remove_staged(displaced)
+            continue
         if item.get("backup"):
             if not destination.exists() or file_hash(destination) != item["old_hash"]:
                 temporary = stage_copy(Path(item["backup"]), destination)
@@ -2574,6 +2703,9 @@ def _recover_pending(output: Path, project: str) -> None:
         _restore_transaction(transaction)
         transaction["status"] = "recovered"
         transaction["recovered_at"] = _now()
+    for item in transaction["files"]:
+        if item.get("displaced"):
+            _remove_staged(Path(item["displaced"]))
     write_json(Path(transaction["history"]) / "transaction.json", transaction)
     pending.unlink()
 
@@ -2594,6 +2726,29 @@ def _previous_run(path: Path, root: Path) -> str | None:
 
 def _stage(transaction: dict, history: Path, key: str, source: Path, destination: Path, expected: str) -> None:
     """反映する 1 ファイルを置き換え先の隣へ複製し、置き換え先の旧版を退避して、反映の記録に加える。"""
+    if key == "html":
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(f".slidekit-{uuid.uuid4().hex}.new")
+        displaced = temporary.with_suffix(".old")
+        backup = history / "previous-html" if destination.exists() else None
+        item = {
+            "directory": True,
+            "destination": str(destination),
+            "temporary": str(temporary),
+            "displaced": str(displaced),
+            "backup": str(backup) if backup else None,
+            "old_hash": _tree_hash(destination) if backup else None,
+            "new_hash": expected,
+        }
+        transaction["files"].append(item)
+        shutil.copytree(source, temporary, symlinks=True)
+        if _tree_hash(temporary) != expected:
+            raise RecordError(f"反映用の複製が元と一致しない: {destination}")
+        if backup:
+            shutil.copytree(destination, backup, symlinks=True)
+            if _tree_hash(backup) != item["old_hash"]:
+                raise RecordError(f"旧版の退避内容が一致しない: {destination}")
+        return
     temporary = stage_copy(source, destination)
     if file_hash(temporary) != expected:
         temporary.unlink(missing_ok=True)
@@ -2623,8 +2778,19 @@ def _assert_unchanged(run: Path, manifest: dict) -> None:
         raise RecordError(f"{first['message']}: {first.get('path', run)}")
 
 
-def export_build(run: Path) -> dict:
-    """最終検査に通った実行を固定パスへ反映し、旧版を退避する。
+def _can_export(check: dict, *, unreviewed: bool) -> bool:
+    """確認不足だけを許容できる。生成時のエラー診断は diagnostic_id で区別する。"""
+    return not check["issues"] or (
+        unreviewed
+        and all(issue.get("code") == "review_missing" and "diagnostic_id" not in issue for issue in check["issues"])
+    )
+
+
+def export_build(run: Path, *, unreviewed: bool = False) -> dict:
+    """最終検査を行い、実行を固定パスへ反映して旧版を退避する。
+
+    unreviewed=True は確認記録の不足だけを許容する。反映したときは結果の unreviewed に未確認の対象を並べ、
+    未確認があれば採用記録にも同じ列を残す。
 
     反映の履歴（transaction.json）・最終検査の結果の複製・採用記録の原本は、実行ディレクトリの位置から求めた出力先の
     exports/{識別子}/ に置く。採用記録（deliverables.json）の run・project・artifacts と、反映の履歴の run・previous_run は、
@@ -2640,13 +2806,14 @@ def export_build(run: Path) -> dict:
         cache: dict[Path, _Run] = {}
         checked = _evaluate(run, cache, final=True)
         write_json(run / FINAL_CHECK_FILE, checked)
-        if checked["status"] != "passed":
+        if not _can_export(checked, unreviewed=unreviewed):
             # 足りない確認と未対応の警告を、記録と許容のコマンドとともに示す（review status と同じ次の操作）。
             try:
                 operations = review_status(run)["next"]
             except RecordError:
                 operations = []
             return {
+                **_format_fields(manifest),
                 "command": "export",
                 "status": "failed",
                 "exit_code": checked["exit_code"],
@@ -2659,7 +2826,21 @@ def export_build(run: Path) -> dict:
         identifier = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:8]}"
         history = output / "exports" / identifier
         history.mkdir(parents=True)
-        mapping = {"pptx": "deck.pptx", "pdf": "deck.pdf", "notes": "notes.md"}
+        mapping = (
+            {"html": "html", "pdf": "deck.pdf"}
+            if _html(manifest)
+            else {"pptx": "deck.pptx", "pdf": "deck.pdf", "notes": "notes.md"}
+        )
+        tree_files = {
+            name.removeprefix("html/"): digest
+            for name, digest in manifest["artifacts"].items()
+            if name.startswith("html/")
+        }
+        adopted_files = {
+            _relative(paths[key], root): manifest["artifacts"][name] for key, name in mapping.items() if key != "html"
+        }
+        if "html" in mapping:
+            adopted_files.update({_relative(paths["html"] / name, root): digest for name, digest in tree_files.items()})
         # 反映した実行と退避した旧版の実行は、採用記録と同じく資料のディレクトリからの相対パスで書く（資料を out/ ごと移しても、
         # 整理はこの記録でこれらの実行を保護できる）。
         transaction = {
@@ -2676,7 +2857,8 @@ def export_build(run: Path) -> dict:
         pending = output / "exports" / "pending.json"
         try:
             for key, name in mapping.items():
-                _stage(transaction, history, key, run / name, paths[key], manifest["artifacts"][name])
+                expected = json_digest(tree_files) if key == "html" else manifest["artifacts"][name]
+                _stage(transaction, history, key, run / name, paths[key], expected)
             # 複製の間に、成果物・入力・生成記録・確認記録が変わっていないことを確かめる。
             _assert_unchanged(run, manifest)
             if file_hash(run / "manifest.json") != checked["manifest_hash"]:
@@ -2686,7 +2868,7 @@ def export_build(run: Path) -> dict:
             # 別の実行で取り消された確認も、採用記録を書く直前に確かめる。成果物と入力はハッシュし直さない。
             final = _evaluate(run, {path: state.with_fresh_reviews() for path, state in cache.items()}, final=True)
             write_json(run / FINAL_CHECK_FILE, final)
-            if final["status"] != "passed" or final["review_hash"] != checked["review_hash"]:
+            if not _can_export(final, unreviewed=unreviewed) or final["review_hash"] != checked["review_hash"]:
                 raise RecordError("反映中に入力または確認の状態が変更された")
             shutil.copyfile(run / FINAL_CHECK_FILE, history / FINAL_CHECK_FILE)
             adoption = {
@@ -2697,26 +2879,43 @@ def export_build(run: Path) -> dict:
                 "exported_at": _now(),
                 "manifest_hash": checked["manifest_hash"],
                 "review_hash": checked["review_hash"],
-                "artifacts": {
-                    _relative(paths[key], root): manifest["artifacts"][name] for key, name in mapping.items()
-                },
+                "artifacts": adopted_files,
                 "final_check": {
                     "checked_at": final["checked_at"],
                     "sha256": file_hash(history / FINAL_CHECK_FILE),
                     "summary": final["summary"],
                 },
             }
+            missing = []
+            for issue in final["issues"]:
+                target = issue["target"].copy()
+                if "slide_number" in issue:
+                    target["slide_number"] = issue["slide_number"]
+                missing.append(target)
+            if missing:
+                adoption["unreviewed"] = missing
             adoption_source = history / "adoption.json"
             write_json(adoption_source, adoption)
             _stage(transaction, history, "record", adoption_source, paths["record"], file_hash(adoption_source))
+            for item in transaction["files"]:
+                if item.get("directory"):
+                    destination = Path(item["destination"])
+                    old_hash = _tree_hash(destination) if destination.exists() else None
+                    if old_hash != item["old_hash"]:
+                        raise RecordError(f"反映の準備中に完成物が変更された: {destination}")
             write_json(history / "transaction.json", transaction)
             write_json(pending, transaction)
             for item in transaction["files"]:
+                if item.get("directory") and Path(item["destination"]).exists():
+                    os.replace(item["destination"], item["displaced"])
                 os.replace(item["temporary"], item["destination"])
             transaction["status"] = "committed"
             transaction["completed_at"] = _now()
             write_json(pending, transaction)
             write_json(history / "transaction.json", transaction)
+            for item in transaction["files"]:
+                if item.get("displaced"):
+                    _remove_staged(Path(item["displaced"]))
             pending.unlink()
         except Exception:
             if pending.exists():
@@ -2726,12 +2925,14 @@ def export_build(run: Path) -> dict:
                 pending.unlink()
             else:
                 for item in transaction["files"]:
-                    Path(item["temporary"]).unlink(missing_ok=True)
+                    _remove_staged(Path(item["temporary"]))
             raise
     return {
+        **_format_fields(manifest),
         "command": "export",
         "status": "exported",
         "exit_code": 0,
+        "unreviewed": missing,
         "run": str(run),
         "record": str(paths["record"]),
         "deliverables": {key: str(path) for key, path in paths.items()},
@@ -2808,7 +3009,7 @@ def compare_previous(run: Any, *, project: Any = None) -> dict | None:
     origin = _previous_build(run, cache)
     if origin is None:
         return None
-    key = "powerpoint:standard"
+    key = _renderer(target.manifest) + ":standard"
     result: dict[str, Any] = {
         "run": origin.path.name,
         "unchanged": [],
@@ -2854,6 +3055,8 @@ def review_sheet(
     cache: dict[Path, _Run] = {}
     state = _state(cache, run)
     manifest = state.manifest
+    variant = _variant(manifest, variant)
+    renderer = _renderer(manifest)
     text = (slides or "pending").strip()
     if text == "pending":
         wanted = {
@@ -2876,17 +3079,17 @@ def review_sheet(
         cells: dict[str, dict] = {}
         boxes: list = []
         if origin is not None:
-            before = _visual(origin.manifest, slide_id, "powerpoint:standard")
+            before = _visual(origin.manifest, slide_id, f"{renderer}:standard")
             if before is not None:
                 cells[columns[0]] = {"path": str(_artifact_path(origin.path, before["path"]))}
                 try:
-                    changes[slide_id], boxes = _page_change(origin, state, slide_id, "powerpoint:standard")
+                    changes[slide_id], boxes = _page_change(origin, state, slide_id, f"{renderer}:standard")
                 except (OSError, ValueError):
                     changes[slide_id] = "changed"
             else:
                 changes[slide_id] = "added"
         for name in variants:
-            visual = _visual(manifest, slide_id, f"powerpoint:{name}")
+            visual = _visual(manifest, slide_id, f"{renderer}:{name}")
             if visual is not None:
                 cells[name] = {
                     "path": str(_artifact_path(run, visual["path"])),
@@ -2895,7 +3098,7 @@ def review_sheet(
         if not any(name in cells for name in variants):
             continue
         number = numbers.get(slide_id)
-        label = (f"p.{number} " if number is not None else "") + slide_id
+        label = (f"{'§ ' if _html(manifest) else 'p.'}{number} " if number is not None else "") + slide_id
         if slide_id in changes:
             label += f" ({changes[slide_id]})"
         rows.append({"slide_id": slide_id, "label": label, "cells": cells})
@@ -2908,6 +3111,7 @@ def review_sheet(
     prefix = "pending" if text == "pending" else "sheet"
     paths = write_sheets(rows, columns, run / "sheets", prefix)
     return {
+        **_format_fields(manifest),
         "command": "review sheet",
         "status": "written",
         "exit_code": 0,

@@ -1,24 +1,23 @@
 {
   "artifacts": {
-    "../binary_search.pdf": "c02281201e3a1e49aff38cc3b117e8dc02732cd99c90834a0ddb85c953105767",
-    "../binary_search.pptx": "468e02d7400c302d6c70acb0071256d88c4dafa528083a57853d543f7eb257da",
-    "../speaker_notes.md": "41df6cabfd6252b45c81a8fd246983224d90dc21568c05d79b08a85ad99211d9"
+    "../binary_search.pdf": "9ae4ae2cd33428b92b604bd8b3cb712fdbeb156be3fd8e67adb6021c6dc919e1",
+    "../binary_search.pptx": "267321b20367f20d7eb64c6385795a99b8b9fe91e43495734f7b66cfdc7f352f",
+    "../speaker_notes.md": "d722a469b260e3a50044acd641c2bef1ac21ab180b15351bf791148346643f35"
   },
-  "exported_at": "2026-11-16T18:16:47.218334+00:00",
+  "exported_at": "2026-11-27T21:56:26.856795+00:00",
   "final_check": {
-    "checked_at": "2026-11-16T18:16:47.214926+00:00",
-    "sha256": "c1c2d74c505492a297763fe017294975a8f7a39fd4b8bb8897d89069993ff919",
+    "checked_at": "2026-11-27T21:56:26.853648+00:00",
+    "sha256": "0bae259f7dd1ff525764b5499c5e7b6f61f3e491d9fbd3d1818f9e687b83f9c9",
     "summary": {
       "errors": 0,
       "reviewers": [
-        "Claude",
         "Claude（AI）"
       ],
       "reviews": {
-        "carried": 10,
+        "carried": 1,
         "renumbered": 0,
-        "required": 27,
-        "satisfied": 27
+        "required": 36,
+        "satisfied": 36
       },
       "warnings": {
         "accepted": 0,
@@ -28,10 +27,10 @@
       }
     }
   },
-  "manifest_hash": "bab84181ee5c1639829866f82d30d1d2737d2ec6f697101467fc264f7d5d6a02",
+  "manifest_hash": "00a7cd463c13049319bcb3fd1e398856054dc7c854fb0b61461a5311d4cbf18b",
   "project": "deck.toml",
-  "review_hash": "d632e7fc15c723bcb1b8abb9591d864c286e4490816765b657b5be493120fe26",
-  "run": "out/runs/0008",
-  "run_id": "0008",
+  "review_hash": "62975cffa684c44bc9fd48f93220ade59de87075619f92ddb8c90d08dbfd347e",
+  "run": "out/runs/0012",
+  "run_id": "0012",
   "schema_version": 2
 }

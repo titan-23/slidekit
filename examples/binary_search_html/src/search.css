@@ -1,0 +1,23 @@
+/* 二分探索の資料で使用する枠と文字 */
+.definition, .steps, .recall { margin-block: .75em; padding: .55em 1em; }
+.definition { background: var(--sk-color-definition_fill); border: 1px solid var(--sk-color-definition_edge); }
+.steps { background: var(--sk-color-step_fill); }
+.steps ol { margin: 0; padding-inline-start: 1.7em; }
+.recall { background: var(--sk-color-recall_fill); border: 1px solid var(--sk-color-recall_edge); font-size: .95em; }
+.recall p { margin: 0; }
+.definition strong, .takeaway { color: var(--sk-color-key_text); font-weight: bold; }
+.item { color: var(--sk-color-item_text); font-size: 1em; margin-block: .9em .2em; }
+.takeaway { margin-block: .65em 0; }
+.sk-section .sk-states { margin-block: .45em; }
+.sk-controls button { font: inherit; font-size: .9em; color: var(--sk-color-text); }
+.sk-controls button:disabled { color: var(--sk-color-text); border-style: dotted; background: transparent; }
+#comparisons { font-variant-numeric: tabular-nums; }
+#comparisons th { color: var(--sk-color-item_text); }
+#comparisons td { text-align: center; }
+#widths text { fill: var(--sk-color-text); }
+#algorithm { background: transparent; margin-block: .5em; padding-block: 0; font-size: .95em; line-height: 1.4; }
+#algorithm .sk-line-number { display: inline-block; width: 3ch; text-align: right; margin-inline-end: 1ch; }
+#bibliography { margin-block: .25em; font-size: .88em; }
+@media print {
+  .sk-section .sk-states { gap: .3em; }
+}

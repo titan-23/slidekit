@@ -1,15 +1,16 @@
 # slidekit
 
-Python で内容と配置を書き、編集可能な PowerPoint 資料を生成するライブラリ。
-図形（吹き出しを含む）・表・数式・画像を扱い、PPTX、PDF、確認用画像をローカルで出力する。
-AI は生成コードの作成と修正を担当し、ライブラリ自身は AI を呼び出さない。
+slidekit は、編集可能な PowerPoint 資料とブラウザーで閲覧する HTML 資料を Python で作成するライブラリである。どちらの形式でも図形、表、数式、画像を配置でき、配布用の資料と確認用画像をローカルで生成する。PowerPoint 資料では吹き出しも作成できる。
+AI を利用する場合は、AI が資料の生成コードを作成、修正する。slidekit 自体は AI を呼び出さない。
 
 ## 導入
 
-Python 3.12 以上と Windows 版 PowerPoint が要る。WSL で動作を確かめている。
-既定の書体は Yu Gothic UI、Arial、Cambria Math である。寸法の計算に使うフォントファイルは、Windows のフォントのフォルダー（システムと利用者単位）から自動で探す。
+Python 3.12 以上が必要である。表示の確認に使用するソフトウェアは出力形式によって異なる。
 
-以下は `pyproject.toml` のあるディレクトリで実行する、WSL 向けの手順である。
+- **PowerPoint 資料**の変換には Windows 版 PowerPoint を使用する。WSL で動作を確認している。既定の書体は Yu Gothic UI, Arial, Cambria Math である。文字寸法の計算に必要なフォントは、Windows のシステム用と利用者用のフォントフォルダーから自動で検索する。
+- **HTML 資料**の静的検査は `layout` で実行できる。表示の計測、確認用画像と印刷用 PDF の生成には、導入済みの Chrome, Edge, Chromium のいずれかを使用する。
+
+WSL では `pyproject.toml` のあるディレクトリで次のコマンドを実行する。
 
 ```sh
 uv venv
@@ -17,40 +18,42 @@ source .venv/bin/activate
 uv pip install -e '.[svg,bibliography]'
 ```
 
-追加依存の `svg` は SVG の素材、`bibliography` は文献ファイルに使う。数式の計測は必須の依存で行うので、追加依存は要らない。
-検証した版にそろえるときは、ロックファイルから導入する。
+SVG 素材を使用する場合は `svg`、文献ファイルを使用する場合は `bibliography` が必要である。数式の計測に必要なパッケージは標準の依存関係に含まれる。
+検証済みのバージョンを使用する場合はロックファイルから導入する。
 
 ```sh
 uv pip install -r requirements-lock.txt
 uv pip install --no-deps -e .
 ```
 
-別のリポジトリの資料から使うときは、仮想環境を有効にするか、仮想環境の `bin/slidekit` を絶対パスで呼ぶ（例：`/path/to/slidekit/.venv/bin/slidekit build --project src/deck.toml`）。
-相対パスの `../slidekit/.venv/bin/python -m slidekit` で起動すると、Python が `sys.prefix` の警告を毎回 2 行出す。
-要約の「次の操作」のコマンドは、起動した方法（`slidekit`、絶対パス、`python -m slidekit`）に合わせて書かれるので、そのまま実行できる。
+別のリポジトリで資料を作成する場合は、仮想環境を有効にするか、仮想環境内の `slidekit` を絶対パスで実行する。実行例は `/path/to/slidekit/.venv/bin/slidekit build --project src/deck.toml` である。
+相対パス `../slidekit/.venv/bin/python -m slidekit` で起動すると、Python は実行のたびに `sys.prefix` に関する警告を 2 行出力する。
+要約の「次の操作」には、今回の起動方法に合わせてコマンドが表示される。`slidekit`、絶対パス、`python -m slidekit` のいずれで起動した場合も、表示どおりに実行できる。
+
+slidekit の配布物にはフォントファイルを含めない。HTML 資料に数式用の Noto Sans Math を同梱する場合は `slidekit fonts fetch --project deck.toml` で取得し、表示された設定をテーマに追加する。フォントは SIL Open Font License 1.1 で提供され、完成物にはフォントとライセンスファイルの両方が入る。[取得と同梱の手順](docs/usage.md#数式用フォントの取得と同梱)
 
 ## 使用例を生成する
 
 | 使用例 | 内容 | 主な機能 |
 |---|---|---|
-| [proposal](examples/proposal/) | 資料作成の進め方（16:9、4 枚） | 二列の図、数式付きのまとまり、表、数式の互換画像 |
-| [binary_search](examples/binary_search/) | 二分探索の考え方（4:3、10 枚） | 雛形、表紙と章扉の飾り、分岐図のグループと接続、表、内容から決める寸法、独立した数式、準備済みの図、警告の許容、文献一覧、章ごとの作成、互換画像 |
+| [binary_search](examples/binary_search/) | 二分探索の考え方 (4:3、13 枚) | 雛形、表紙と章扉の飾り、分岐図のグループと接続、表、内容から決める寸法、独立した数式、準備済みの図、警告の許容、文献一覧、章ごとの作成、互換画像 |
+| [binary_search_html](examples/binary_search_html/) | 二分探索による挿入位置の計算 (HTML、6 ページ) | 状態を切り替える配列、直接記述した SVG、数式、比較表、コード、印刷用 PDF |
 
-初回と実行環境を変えたときは、`slidekit doctor --project examples/proposal/src/deck.toml` で PowerPoint とフォントを確かめる。
+PPTX の使用例を初めて生成するときや実行環境を変更したときは、`slidekit doctor --project examples/binary_search/src/deck.toml` で PowerPoint とフォントを確認する。
 
 ```sh
-slidekit layout --project examples/proposal/src/deck.toml
-slidekit build --project examples/proposal/src/deck.toml
-slidekit review status --project examples/proposal/src/deck.toml
+slidekit layout --project examples/binary_search/src/deck.toml
+slidekit build --project examples/binary_search/src/deck.toml
+slidekit review status --project examples/binary_search/src/deck.toml
 ```
 
-`layout` は表示ソフトを使わずに配置と記述規則を数秒で検査する。`build` の結果は `examples/proposal/src/out/runs/` に実行ごとに保存され、要約に次の操作が出る。
-`build` は PowerPoint で変換するので、使用例でも 10 秒前後かかる（proposal 9.6 秒、binary_search 12.8 秒。PowerPoint の起動と終了を含む。[所要時間](docs/usage.md#生成の流れと所要時間)）。
+`layout` は配置と記述規則を数秒で検査する。`build` は PowerPoint で変換し、実行ごとに `examples/binary_search/src/out/runs/` に結果を保存する。要約には次に実行するコマンドが表示される。
+PowerPoint の起動と終了を含む実測時間は 10.3 秒だった。[所要時間](docs/usage.md#生成の流れと所要時間)
 
 ## 資料を書く
 
-資料ごとに `deck.toml` と `slides.py` を用意し、生成関数から `Deck` を返す。資料は任意のディレクトリに置くことができる。
-直下に完成物と README、`src/` に編集元と作業用のファイルを置く構成を勧める（[ディレクトリの構成](docs/usage.md#ディレクトリの構成)）。
+資料ごとに `deck.toml` と `slides.py` を用意する。PowerPoint 資料では生成関数から `Deck` を返す。
+資料は任意のディレクトリに配置できる。推奨する構成では、直下に完成物と README、`src/` に編集元と作業用ファイルを置く。[ディレクトリの構成](docs/usage.md#ディレクトリの構成)
 
 ```python
 from slidekit import Deck, Math, Rect, Text
@@ -69,27 +72,41 @@ def build(context):
     return deck
 ```
 
-座標と文字サイズはポイント単位である。`Rect(48, 100, 864, None)` の高さは内容から決まる。`slide.stack()` を使うと、要素を上から順に間隔を空けて置くことができる。
-文字は枠の幅で自動的に折り返す（要素ごとに `word_wrap=False` で無効にできる）。文字の自動縮小は行わず、収まらない箇所を診断する。
+座標と文字サイズはポイント単位である。`Rect(48, 100, 864, None)` の高さは内容から決まる。`slide.stack()` を使用すると、要素を上から順に間隔を空けて置くことができる。
+文字は枠の幅に合わせて折り返す。要素に `word_wrap=False` を指定すると自動折り返しを無効にできる。文字が収まらない場合はサイズを維持し、診断を出力する。
 数式は PowerPoint で編集でき、PowerPoint 以外のソフト向けの互換画像も PowerPoint から作成できる。
-互換画像を付けると変換が 1 回増え、PPTX は数式を含む要素 1 個あたり数 KB〜数十 KB 大きくなる（binary_search で 90 KB から 607 KB。[コスト](docs/usage.md#雛形と数式の互換画像)）。
+互換画像を追加すると変換が 1 回増え、PPTX のサイズは数式を含む要素 1 個につき数 KB から数十 KB 増える。binary_search では 97 KB から 1.9 MB に増加した。[雛形と数式の互換画像](docs/usage.md#雛形と数式の互換画像)
+
+HTML の資料は `deck.toml` に `format = "html"` を指定し、生成関数からページを持つ `Document` を返す。
+
+```python
+from slidekit.html import Document
+
+
+def build(context):
+    doc = Document(context)
+    section = doc.section(id="range", title="探索範囲")
+    section.text(id="definition", text="左端を含み、右端を含まない区間を使う。")
+    return doc
+```
 
 ## 確認と完成物
 
-`build` は前の実行から、変わっていないページの確認を自動で引き継ぐ。`review status` で残りの確認を調べ、画像と本文を開いて確かめてから `review record` で記録する。
-`export` は最終検査を含み、確認を終えた実行を指定の保存先へ反映する。機械検査の成功を目で見た確認の代わりにしない。
+`build` は変更のないページの確認記録を前回の実行から引き継ぐ。`review status` で未確認の範囲を特定し、画像と本文を確認する。`review record` に記録するのは、実際に確認した範囲に限る。
+`export` は最終検査を実行し、合格した実行の完成物を指定の保存先に反映する。
+目視確認を後日行う場合は `export --unreviewed` で反映できる。この指定で許容するのは確認記録の不足だけである。未確認の範囲は採用記録に残る。
 
 ## 文書
 
 - [利用ガイド](docs/usage.md)：設定、作成 API、生成と確認の手順、実行環境、0.2 への移行、開発
 - [設定と引数の一覧](docs/reference.md)：書式の引数、要素を作る関数、`deck.toml`、テーマ、記述規則、実行環境
-- [診断の一覧](docs/diagnostics.md)：機械検査の診断の判定と直し方
+- [診断の一覧](docs/diagnostics.md)：機械検査の判定条件と診断別の対処方法
 - [数式の書き方](docs/math.md)：記法と対応する命令
 - [資料を作成する手順](workflows/authoring.md)：AI または人が資料を作るときの作業規則
 - [未解決の問題](docs/issues.md)
 - [開発と資料作成の改善案](docs/improvements.md)
 
-PDF の読み取りと画像化には pypdfium2（PDFium）と pypdf を使う。依存関係とそのライセンスは [開発と依存関係](docs/usage.md#開発と依存関係) にある。
+PDF の読み取りと画像化には pypdfium2 (PDFium) と pypdf を使用する。依存関係とそのライセンスは [開発と依存関係](docs/usage.md#開発と依存関係) にある。
 
 ## ライセンスと商標
 

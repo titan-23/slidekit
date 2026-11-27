@@ -1376,6 +1376,30 @@ def review_kinds(run):
     return [record["kind"] for record in json.loads((run / "review.json").read_text(encoding="utf-8"))["records"]]
 
 
+def test_partial_review_after_unreviewed_export(local_project):
+    run = built(local_project)
+    records.record_review(run, "visual", "all", "検査担当", "ページの表示を確認")
+    result = records.export_build(run, unreviewed=True)
+    assert {(item["kind"], item["slide_id"]) for item in result["unreviewed"]} == {
+        ("content", "intro"),
+        ("overview", None),
+    }
+    status = records.review_status(run)
+    assert status["status"] == "incomplete"
+    assert [(group["kind"], group["satisfied"]) for group in status["reviews"]] == [
+        ("visual", 1),
+        ("overview", 0),
+        ("content", 0),
+    ]
+    assert review_kinds(built(local_project)) == ["visual"]
+
+    finish_review(run)
+    result = records.export_build(run)
+    assert (result["status"], result["unreviewed"]) == ("exported", [])
+    assert "unreviewed" not in records.read_record(result["record"])
+    assert records.read_record(result["final_check"])["status"] == "passed"
+
+
 def test_same_second_same_length_edit_uses_current_source(local_project):
     source = local_project / "slides.py"
     first_source = source.read_text(encoding="utf-8").replace("確認内容を説明します。", "最初の内容を説明します。")

@@ -65,6 +65,7 @@ def test_every_command_accepts_json_and_quiet():
         "review carry",
         "renderer status",
         "renderer clear",
+        "fonts fetch",
     }
     for name, parser in commands.items():
         options = {option for action in parser._actions for option in action.option_strings}
@@ -392,6 +393,11 @@ def test_export_carry_and_clean_commands(tmp_path):
     root = first.parent.parent.parent
     assert main(["export", "--build", str(first)]) == 1
     assert not (root / "presentation.pptx").exists()
+    assert main(["export", "--build", "1", "--project", str(root), "--unreviewed"]) == 0
+    assert json.loads((root / "deliverables.json").read_text(encoding="utf-8"))["unreviewed"]
+    with pytest.raises(SystemExit) as raised:
+        main(["check", "--build", str(first), "--final", "--unreviewed"])
+    assert raised.value.code == 2
     complete(first)
     assert main(["export", "--build", "1", "--project", str(root)]) == 0
     assert (root / "presentation.pptx").read_bytes() == (first / "deck.pptx").read_bytes()

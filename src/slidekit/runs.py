@@ -144,6 +144,8 @@ def new_run(project: Any, *, command: str, options: dict) -> Path:
         "started_at": started,
         "updated_at": started,
         "project": str(project.path),
+        # 出力形式。生成記録のない実行も、同じ資料の同じ形式の実行として整理できるようにする
+        "format": getattr(project, "config", {}).get("format", "pptx"),
         # 実行保存先。資料を実行保存先ごと移しても、保存先から見た資料の相対位置で所属を判定できるようにする。
         "config": {"output_dir": str(Path(project.output_dir).resolve())},
         "command": command,
@@ -460,6 +462,8 @@ def _protected(project: Any, output_dir: Path, entries: list[dict]) -> dict[Path
     identity = {
         "project": str(Path(getattr(project, "path", root / "deck.toml")).resolve()),
         "project_root": str(root),
+        # 実行の所属は出力形式も含めて判定する（records._same_project）。形式がないと HTML の実行をすべて別の資料と扱う
+        "format": getattr(project, "config", {}).get("format", "pptx"),
         "config": {"output_dir": str(output_dir.resolve())},
     }
 

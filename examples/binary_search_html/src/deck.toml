@@ -1,0 +1,14 @@
+format = "html"
+theme = "theme.toml"
+
+[metadata]
+title = "二分探索による挿入位置の計算"
+author = "slidekit example"
+
+[inputs]
+bibliography = ["references.bib"]
+
+[deliverables]
+html = "../html"
+pdf = "../binary_search.pdf"
+record = "deliverables.json"

@@ -19,6 +19,7 @@ dependencies = [
   "pypdf==6.21.1",
   "lxml==6.1.3",
   "budoux==0.10.3",
+  "tinycss2==1.5.1",
 ]
 
 [project.urls]
@@ -27,7 +28,7 @@ Repository = "https://github.com/titan-23/slidekit"
 [project.optional-dependencies]
 # 旧版の導入コマンド（.[math]）が警告なく動くように名前だけを残す。数式の計測は必須の依存（fontTools）で行う
 math = []
-svg = ["CairoSVG==2.9.1", "tinycss2==1.5.1"]
+svg = ["CairoSVG==2.9.1"]
 bibliography = ["bibtexparser==2.1.0", "pylatexenc==2.11"]
 test = ["pytest==9.1.1", "pytest-xdist==3.8.0", "reportlab==5.0.1"]
 dev = ["black==26.10.1"]
@@ -39,7 +40,7 @@ slidekit = "slidekit.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-slidekit = ["themes/*.toml", "rules/*.toml", "renderers/*.ps1"]
+slidekit = ["themes/*.toml", "rules/*.toml", "renderers/*.ps1", "html/*.css", "html/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -47,6 +48,8 @@ pythonpath = ["src"]
 # -n は入れない（xdist がない環境と PowerPoint の試験では、実行に失敗するため）。並列化は実行するコマンドで指定する。
 addopts = "-ra --strict-markers"
 markers = [
+  "network: フォントの配布元に接続する。SLIDEKIT_TEST_NETWORK=1 の場合だけ実行する",
+  "browser: 導入済みの Chrome・Edge・Chromium を使用する。SLIDEKIT_TEST_BROWSER=1 の場合だけ実行する",
   "powerpoint: 実機の PowerPoint または Windows の PowerShell を使う。SLIDEKIT_TEST_POWERPOINT=1 のときだけ実行し、直列に実行する",
   "examples: 同梱の使用例を構築する。Windows の既定フォントがなければ省略する",
 ]

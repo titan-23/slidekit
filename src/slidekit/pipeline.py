@@ -35,7 +35,7 @@ import uuid
 from . import fonts as font_files
 from . import records, runs, selection
 from .assets import prepare_assets
-from .config import load_project
+from .config import load_project, unsupported_html
 from .errors import failure_diagnostic
 from .evidence import (
     EVIDENCE_VERSION,
@@ -81,8 +81,11 @@ _UNSAFE_NAME = re.compile(r'[<>:"\\|?*%]')
 
 
 def _library_inputs(project):
-    for source in sorted(Path(__file__).parent.rglob("*")):
-        if source.is_file() and source.suffix in {".py", ".ps1", ".toml"}:
+    package = Path(__file__).parent
+    for source in sorted(package.rglob("*")):
+        if source.is_relative_to(package / "html") and project.config.get("format") != "html":
+            continue
+        if source.is_file() and source.suffix in {".py", ".ps1", ".toml", ".css", ".js"}:
             project.input_files[str(source.resolve())] = file_hash(source)
 
 
@@ -167,11 +170,28 @@ def construct(project):
     sys.modules[name] = module
     project.collect_errors = True
     try:
-        spec.loader.exec_module(module)
-        deck = getattr(module, function)(project)
-        if not isinstance(deck, Deck):
-            raise TypeError("生成関数は Deck を返してください")
-        scene = deck.to_dict()
+        if project.config.get("format") == "html":
+            from .html import Document
+            from .html.components import constructing
+
+            with constructing(project):
+                spec.loader.exec_module(module)
+                document = getattr(module, function)(project)
+            if not isinstance(document, Document):
+                raise TypeError("HTML の生成関数は Document を返してください")
+            scene = {
+                "document": document,
+                "slides": [
+                    {"id": section.id, "number": i, "allowed_warnings": section._allowed_warnings}
+                    for i, section in enumerate(document.sections, 1)
+                ],
+            }
+        else:
+            spec.loader.exec_module(module)
+            deck = getattr(module, function)(project)
+            if not isinstance(deck, Deck):
+                raise TypeError("生成関数は Deck を返してください")
+            scene = deck.to_dict()
         # 選択（--slides）で資料のコードが章を 1 つも作らなかったときは、ページ 0 件の誤りにしない。
         # 選んだページの絞り込み（_select）が、指定の識別子の誤り（候補は作らなかったページの識別子）として示す。
         if not scene["slides"] and not (project.selection is not None and project.__dict__.get("_unselected")):
@@ -406,7 +426,18 @@ def _inspect(project, spec, progress, where: dict):
     """
     where["stage"] = "construct"
     with progress.stage("construct"):
-        scene = _select(construct(project), spec, project)
+        scene = construct(project)
+    if project.config.get("format") == "html":
+        from .html import generate
+
+        selected = _select(scene, spec, project)
+        where["stage"] = "layout"
+        with progress.stage("layout"):
+            output = generate(scene["document"])
+        kept = {section["id"] for section in selected["slides"]}
+        issues = [issue for issue in output.issues if issue["slide_id"] is None or issue["slide_id"] in kept]
+        return selected, issues, None
+    scene = _select(scene, spec, project)
     with tempfile.TemporaryDirectory(prefix="slidekit-layout-") as temporary:
         where["stage"] = "assets"
         with progress.stage("assets"):
@@ -452,7 +483,10 @@ def layout(path, *, slides=None, progress=None) -> dict:
         "project": str(project.path),
         "slides": len(scene["slides"]) if scene else 0,
         "selection": scene.get("selection") if scene else None,
-        "fallback_required": bool(scene) and fallback_required(scene, project),
+        **({"format": "html"} if project.config.get("format") == "html" else {}),
+        "fallback_required": (
+            None if project.config.get("format") == "html" else bool(scene) and fallback_required(scene, project)
+        ),
         "counts": counts,
         "issues": issues,
         "layout": _layout_document(scene, layouts) if scene is not None and layouts is not None else None,
@@ -472,6 +506,8 @@ def measure(path, texts, *, width=None, kind="text", role=None, size=None, page_
     from .markup import parse
 
     project = load_project(path)
+    if project.config.get("format") == "html":
+        return unsupported_html("measure")
     try:
         slide = Deck(project).slide(id="measure", kind=page_kind)
         frame = slide.content.w if width == "content" else width
@@ -520,6 +556,12 @@ def doctor(path, *, wait_seconds=None, progress=None) -> dict:
     """
     progress = Progress(None) if progress is None else progress
     project = load_project(path)
+    if project.config.get("format") == "html":
+        from .html.build import doctor as html_doctor
+
+        if wait_seconds is not None:
+            raise ValueError("HTML の doctor で --wait は使用できません")
+        return html_doctor(project, progress)
     _check_output_locations(project)
     scene, issues, environment, report, exit_code = None, [], {}, None, 0
     where = {"stage": "construct"}
@@ -576,7 +618,10 @@ def doctor(path, *, wait_seconds=None, progress=None) -> dict:
 
 def _check_output_locations(project):
     """出力先に近い既存ディレクトリで書き込み可否を確かめる。"""
-    directories = {project.output_dir, *(Path(value).parent for value in project.config["deliverables"].values())}
+    directories = {
+        project.output_dir,
+        *(Path(value).parent for value in project.config.get("deliverables", {}).values()),
+    }
     checked = set()
     for directory in directories:
         while not directory.exists():
@@ -1200,6 +1245,7 @@ class _Build:
                 for name in _INTERMEDIATE_FILES:
                     (run / name).unlink(missing_ok=True)
             self.issues = self.write_diagnostics()
+            html = project.config.get("format") == "html"
             write_json(run / "review.json", {"schema_version": records.SCHEMA_VERSION, "records": []})
             artifacts = {}
             for file in sorted(run.rglob("*")):
@@ -1230,7 +1276,8 @@ class _Build:
                 "deck_content_hash": self.deck_hash,
                 "slides": self.slides,
                 "required_reviews": self.requirements,
-                "deliverables": project.config["deliverables"],
+                **({"format": "html"} if html else {}),
+                "deliverables": project.config.get("deliverables", {}),
                 "operations": self.operations,
                 "presentation_seconds": sum(page.get("seconds") or 0 for page in scene.get("slides", [])),
             }
@@ -1423,9 +1470,23 @@ def build(
         # 書式の誤りは実行ディレクトリを作る前に知らせる。
         selection.parse(slides)
     project = load_project(path)
+    html = project.config.get("format") == "html"
     project.selection = slides
+    state_type = _Build
+    if html:
+        from .html.build import HTMLBuild
+
+        for option, used in (
+            ("--keep-intermediate", keep_intermediate),
+            ("--jobs", jobs is not None),
+            ("--wait", wait_seconds is not None),
+        ):
+            if used:
+                raise ValueError(f"HTML の build で {option} は使用できません")
+        state_type = HTMLBuild
+    else:
+        jobs = resolve_jobs(jobs, project.environment)
     source, carry_failure = _carry_source(project, carry_from)
-    jobs = resolve_jobs(jobs, project.environment)
     stop_on_error = bool(draft) if stop_on_error is None else bool(stop_on_error)
     options = {
         "draft": bool(draft),
@@ -1437,7 +1498,7 @@ def build(
         "carry_from": carry_from if isinstance(carry_from, str) or carry_from is None else str(carry_from),
     }
     run = runs.new_run(project, command="build", options=options)
-    state = _Build(
+    state = state_type(
         project,
         run,
         progress,

@@ -177,6 +177,7 @@ def parser() -> argparse.ArgumentParser:
     child.add_argument("--wait", type=_seconds, metavar="秒", help="別の変換が終わるのを待つ上限（秒）")
 
     child = add(commands, "build", "新しい実行を生成する")
+    child.add_argument("--wraps", action="store_true", help="HTML の段落の折り返し位置を要約に示す")
     _project(child, required=True)
     _slides_option(child, "生成する" + _SLIDES_HELP + "。完成物にはできない")
     child.add_argument("--draft", action="store_true", help="下書き（互換画像を省く。完成物にはできない）")
@@ -191,7 +192,7 @@ def parser() -> argparse.ArgumentParser:
     child.add_argument("--keep-intermediate", action="store_true", help="互換表示の確認用複製と最終形の PPTX を残す")
     child.add_argument(
         "--carry-from",
-        default="auto",
+        default=None,
         type=_carry_source,
         metavar="auto|none|RUN",
         help="生成の後に確認を引き継ぐ元（既定 auto：同じ実行保存先の前の実行から。none は引き継がない。"
@@ -203,8 +204,11 @@ def parser() -> argparse.ArgumentParser:
     _run_project(child)
     child.add_argument("--final", action="store_true", help="内容確認と表示確認も必須にする（最終検査）")
 
-    child = add(commands, "export", "確認を終えた完成物を固定パスへ反映する")
+    child = add(commands, "export", "最終検査を行い、完成物を固定パスへ反映する")
     child.add_argument("--build", required=True, metavar="RUN", help="反映する" + _BUILD_HELP)
+    child.add_argument(
+        "--unreviewed", action="store_true", help="確認記録の不足だけを許容し、未確認の範囲を採用記録に残す"
+    )
     _run_project(child)
 
     child = add(commands, "clean", "古い実行の削除候補を示し、--apply で削除する（条件を 1 つ以上指定する）")
@@ -291,6 +295,15 @@ def parser() -> argparse.ArgumentParser:
     child.add_argument("--to", dest="target", required=True, metavar="RUN|latest", help="引き継ぎ先")
     _run_project(child)
 
+    fonts = add(commands, "fonts", "資料に同梱するフォントを取得する", leaf=False)
+    actions = fonts.add_subparsers(dest="action", required=True, metavar="操作")
+    child = add(actions, "fetch", "HTML 資料の数式用フォントとライセンスを取得する")
+    _project(child, required=True)
+    child.add_argument(
+        "--font", default="noto-sans-math", metavar="NAME", help="取得するフォント名（既定 noto-sans-math）"
+    )
+    child.add_argument("--dir", type=Path, metavar="DIR", help="保存先（既定はテーマと同じ場所の fonts）")
+
     renderer = add(commands, "renderer", "表示ソフトの排他と残存記録を調べ、解除する", leaf=False)
     actions = renderer.add_subparsers(dest="action", required=True, metavar="操作")
     for name, description in (
@@ -325,6 +338,7 @@ def command_name(args: argparse.Namespace) -> str:
 
 def _run(args: argparse.Namespace, progress) -> dict:
     from . import pipeline, records, runs
+    from .config import project_format
 
     if args.command == "layout":
         return pipeline.layout(args.project, slides=args.slides, progress=progress)
@@ -342,6 +356,8 @@ def _run(args: argparse.Namespace, progress) -> dict:
     if args.command == "doctor":
         return pipeline.doctor(args.project, wait_seconds=args.wait, progress=progress)
     if args.command == "build":
+        if args.wraps and project_format(args.project) != "html":
+            raise ValueError("--wraps は HTML の build で使用できます")
         return pipeline.build(
             args.project,
             slides=args.slides,
@@ -350,13 +366,13 @@ def _run(args: argparse.Namespace, progress) -> dict:
             jobs=args.jobs,
             wait_seconds=args.wait,
             keep_intermediate=args.keep_intermediate,
-            carry_from=args.carry_from,
+            carry_from=args.carry_from or "auto",
             progress=progress,
         )
     if args.command == "check":
         return records.check_build(records.resolve_run(args.build, project=args.project), args.final)
     if args.command == "export":
-        return records.export_build(records.resolve_run(args.build, project=args.project))
+        return records.export_build(records.resolve_run(args.build, project=args.project), unreviewed=args.unreviewed)
     if args.command == "clean":
         from .config import load_project
 
@@ -368,6 +384,10 @@ def _run(args: argparse.Namespace, progress) -> dict:
             drafts=args.drafts,
             apply=args.apply,
         )
+    if args.command == "fonts":
+        from .html.font_fetch import fetch
+
+        return fetch(args.project, args.font, args.dir)
     if args.command == "renderer":
         from . import renderers
         from .config import load_common_environment, load_project
@@ -463,7 +483,7 @@ def _interrupted(name: str, error: KeyboardInterrupt) -> dict:
 
 
 _COMMAND_MENTION = re.compile(
-    r"(?<![\w./-])slidekit(?= (?:layout|measure|doctor|build|check|export|clean|review|renderer)\b)"
+    r"(?<![\w./-])slidekit(?= (?:layout|measure|doctor|build|check|export|clean|review|renderer|fonts)\b)"
 )
 
 

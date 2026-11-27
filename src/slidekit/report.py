@@ -26,6 +26,7 @@ COMMAND_LABELS = {
     "check": "検査",
     "export": "反映",
     "clean": "整理",
+    "fonts fetch": "数式用フォントの取得",
     "renderer status": "表示ソフトの状態",
     "renderer clear": "残存記録の解除",
     "review status": "確認",
@@ -175,6 +176,15 @@ def _option(name: str) -> bool:
     return bool(_OPTIONS.get().get(name))
 
 
+def _unit() -> str:
+    # HTML の資料の単位も「ページ」と呼ぶ（document.section() で作成する 1 枚の枠）
+    return "ページ"
+
+
+def _page_prefix() -> str:
+    return "p."
+
+
 def summarize(command: str, result: dict, *, limit: int = 20, verbose: bool = False, wraps: bool = False) -> str:
     """コマンドの結果の要約。
 
@@ -192,7 +202,7 @@ def summarize(command: str, result: dict, *, limit: int = 20, verbose: bool = Fa
         summary = partial(_command_failure, command=command)
     limit = limit if _integer(limit) and limit >= 0 else 20
     lines: list[str] = []
-    token = _OPTIONS.set({"verbose": bool(verbose), "wraps": bool(wraps)})
+    token = _OPTIONS.set({"verbose": bool(verbose), "wraps": bool(wraps), "html": data.get("format") == "html"})
     try:
         if summary is not None:
             try:
@@ -239,6 +249,8 @@ def _result_line(command: Any, data: dict) -> str:
         parts.append(f"エラー {len(issues) - missing - unaccepted}")
         if check.get("final"):
             parts += [f"未完了の確認 {missing}", f"未対応の警告 {unaccepted}"]
+    elif command == "export" and (missing_targets := _issues(data.get("unreviewed"))):
+        parts.append(f"未確認 {len(missing_targets)} 件")
     elif command == "review status":
         groups = _issues(data.get("reviews"))
         warnings = data.get("warnings") if isinstance(data.get("warnings"), dict) else {}
@@ -490,9 +502,9 @@ def _observation_text(issue: dict) -> str:
 def _page_label(issue: dict) -> str | None:
     """診断のページ。番号がなく識別子だけがあるとき（選んだ章だけを構築した検査）は識別子で示す。"""
     if (number := _page(issue)) is not None:
-        return f"p.{number}"
+        return f"{_page_prefix()}{number}"
     slide_id = issue.get("slide_id")
-    return f"ページ {slide_id}" if isinstance(slide_id, str) and slide_id else None
+    return f"{_unit()} {slide_id}" if isinstance(slide_id, str) and slide_id else None
 
 
 def _issue_line(issue: dict) -> str:
@@ -520,6 +532,11 @@ def _failure_lines(issue: dict, run: Any) -> list[str] | None:
     if item is None or not isinstance(item["location"], dict):
         return None
     location = item["location"]
+    if issue.get("code") == "html_duplicate_id" and item.get("locations"):
+        places = "、".join(f"{p['relative_path']}:{p['line']}" for p in item["locations"] if p.get("relative_path"))
+        return [f"  {_issue_line(issue)}（{places}）"]
+    if issue.get("scope") in ("html", "writing") and location.get("relative_path") and _integer(location.get("line")):
+        return [f"  {_issue_line(issue)}（{location['relative_path']}:{location['line']}）"]
     parts = []
     if (page := _page_label(issue)) is not None:
         parts.append(page)
@@ -605,17 +622,18 @@ def _state(result: dict, issues: list[dict]) -> str:
 
 def _pages(result: dict) -> str:
     selection = result.get("selection")
+    unit = "ページ"
     if isinstance(selection, dict) and isinstance(selection.get("numbers"), list):
         numbers = [number for number in selection["numbers"] if _integer(number)]
         total = selection.get("total_slides")
-        prefix = f"{total} ページ中 " if _integer(total) else ""
-        return f"{prefix}{len(selection['numbers'])} ページ（{format_numbers(numbers)}）"
+        prefix = f"{total} {unit}中 " if _integer(total) else ""
+        return f"{prefix}{len(selection['numbers'])} {unit}（{format_numbers(numbers)}）"
     if isinstance(selection, dict) and isinstance(selection.get("slide_ids"), list):
         # 選んだ章だけを構築したので、元のページ番号は分からない。識別子で示す。
         ids = [_text(value) for value in selection["slide_ids"]]
-        listed = "、".join(ids[:5]) + (f" ほか {len(ids) - 5} ページ" if len(ids) > 5 else "")
-        return f"{len(ids)} ページ（{listed}。選んだ章だけを構築）"
-    return f"{result['slides']} ページ" if _integer(result.get("slides")) else ""
+        listed = "、".join(ids[:5]) + (f" ほか {len(ids) - 5} {unit}" if len(ids) > 5 else "")
+        return f"{len(ids)} {unit}（{listed}。選んだ章だけを構築）"
+    return f"{result['slides']} {unit}" if _integer(result.get("slides")) else ""
 
 
 def _project_line(result: dict) -> str | None:
@@ -665,7 +683,11 @@ def _layout(result: dict, limit: int) -> list[str]:
     if result.get("exit_code") == 2:
         operation = _failed_operation("layout", issues)
     elif result.get("status") == "passed":
-        operation = f"slidekit build --draft --project {_argument(project)}" if project else "slidekit build --draft"
+        operation = (
+            ""
+            if result.get("format") == "html"
+            else (f"slidekit build --draft --project {_argument(project)}" if project else "slidekit build --draft")
+        )
     else:
         operation = _fix_operation(project, issues)
     return _compact(
@@ -715,6 +737,47 @@ def _renderer_line(result: dict, environment: dict) -> str | None:
     return "表示ソフト: " + text + (f"（{info['executable']}）" if info.get("executable") else "")
 
 
+def _html_environment_line(environment):
+    browser = environment.get("browser", {})
+    if not browser:
+        return None
+    fonts = "、".join(f"{role}={info['selected']}" for role, info in environment["html_fonts"].items())
+    return f"ブラウザー: {browser['name']} {browser['version']}（{browser['executable']}）\n書体: {fonts}"
+
+
+def _font_operations(issues, project):
+    if any(issue.get("code") == "html_font_unavailable" and "math" in _gathered(issue, "role") for issue in issues):
+        return [f"slidekit fonts fetch --project {_argument(project)}"] if project else []
+    return []
+
+
+def _fonts_fetch(result: dict, limit: int) -> list[str]:
+    status = result["status"]
+    label = {"written": "保存した", "unchanged": "取得済み", "failed": "失敗"}[status]
+    lines = [
+        f"数式用フォントの取得: {label}（{result['family']} {result['version']}）",
+        f"ライセンス: {result['license']}",
+        f"取得元: {result['source']}",
+    ]
+    if status == "failed":
+        lines.extend(
+            [
+                result["message"],
+                f"配布元の ZIP の SHA-256 を確認してください: {result['archive_sha256']}",
+                "手で配置する場合は次のファイルを取り出し、右側の保存先に配置してください。",
+            ]
+        )
+    for item in result["files"].values():
+        lines.append(f"  {item['member']} → {_shown(item['path'])}")
+    if result["theme"]:
+        lines.append(f"テーマに追加する設定（{_shown(result['theme'])}）:")
+    else:
+        lines.append(result["theme_setup"])
+        lines.append("theme.toml に追加する設定:")
+    lines.append(result["settings"])
+    return lines
+
+
 def _doctor(result: dict, limit: int) -> list[str]:
     issues = _issues(result.get("issues"))
     environment = result.get("environment") if isinstance(result.get("environment"), dict) else {}
@@ -729,11 +792,11 @@ def _doctor(result: dict, limit: int) -> list[str]:
         [
             f"事前確認: {_state(result, issues)}",
             _project_line(result),
-            _font_line(environment),
+            _html_environment_line(environment) if result.get("format") == "html" else _font_line(environment),
             _renderer_line(result, environment),
             *_issue_sections(issues, limit),
             _timing_line(result),
-            *_next([operation]),
+            *_next([*_font_operations(issues, project), operation]),
         ]
     )
 
@@ -795,12 +858,26 @@ def _build(result: dict, limit: int) -> list[str]:
         operations = [_fix_operation(project, issues)]
     elif result.get("mode") == "draft" or result.get("selection") or result.get("exportable") is False:
         operations = [
-            "表示を確かめ、全ページを slidekit build"
+            f"表示を確かめ、全{_unit()}を slidekit build"
             + (f" --project {_argument(project)}" if project else "")
             + " で生成する"
         ]
     else:
         operations = [f"slidekit review status --build {_argument(run)}" if run else "slidekit review status"]
+    extra = []
+    if result.get("format") == "html":
+        if status == "failed":
+            operations = ["HTML の診断と編集元を確認する"]
+        operations = _font_operations(issues, project) + operations
+        if paths:
+            picture = f"画像: {_shown(Path(run) / Path(paths[0]).parent)}"
+        for issue in issues:
+            if issue.get("code") == "html_unchecked":
+                extra.append(f"  {issue['slide_id']}　{issue['message']}")
+        if extra:
+            extra.insert(0, "未検査の範囲:")
+        if _option("wraps"):
+            extra.extend(_wrap_listing(result))
     return _compact(
         [
             f"生成: {state}",
@@ -809,6 +886,7 @@ def _build(result: dict, limit: int) -> list[str]:
             _timing_line(result),
             _comparison_line(result.get("comparison")),
             *carry,
+            *extra,
             picture,
             *_next(operations),
         ]
@@ -878,18 +956,18 @@ def _comparison_line(comparison: Any) -> str | None:
         known = [numbers[value] for value in values if _integer(numbers.get(value))]
         listed = format_numbers(known) if len(known) == len(values) else _listed_ids(values)
         return f"{len(values)}" + (
-            f"（p.{listed}）" if values and len(known) == len(values) and key != "unchanged" else ""
+            f"（{_page_prefix()}{listed}）" if values and len(known) == len(values) and key != "unchanged" else ""
         )
 
     parts = [
         f"変更なし {pages('unchanged')}",
-        f"ページ番号だけ変わった {pages('renumbered')}",
+        *([] if _option("html") else [f"ページ番号だけ変わった {pages('renumbered')}"]),
         f"変わった {pages('changed')}",
     ]
     if comparison.get("added"):
-        parts.append(f"新しいページ {pages('added')}")
+        parts.append(f"新しい{_unit()} {pages('added')}")
     if comparison.get("removed"):
-        parts.append(f"外したページ {len(comparison['removed'])}")
+        parts.append(f"外した{_unit()} {len(comparison['removed'])}")
     return f"前の実行 {_text(comparison['run'])} との比較: " + "、".join(parts)
 
 
@@ -995,7 +1073,7 @@ def _check_body(result: dict, limit: int, *, run: Any = None) -> tuple[list[str]
                 None,
             )
             if numbers.get(name):
-                lines.append(f"  {name} {len(group)} 件（p.{format_numbers(numbers[name])}）")
+                lines.append(f"  {name} {len(group)} 件（{_page_prefix()}{format_numbers(numbers[name])}）")
             else:
                 lines.append(f"  {name} {len(group)} 件" + (f"（先頭: {first}）" if first else ""))
     if unaccepted:
@@ -1007,7 +1085,7 @@ def _check_body(result: dict, limit: int, *, run: Any = None) -> tuple[list[str]
             codes.setdefault(_text(warning.get("code")) or "不明な警告", []).append(warning)
         for name, group in codes.items():
             pages = format_numbers(number for warning in group if (number := _page(warning)) is not None)
-            lines.append(f"  {name} {len(group)} 件" + (f"（p.{pages}）" if pages else ""))
+            lines.append(f"  {name} {len(group)} 件" + (f"（{_page_prefix()}{pages}）" if pages else ""))
     elif warnings and not result.get("final"):
         lines.extend(_issue_sections(warnings, limit, run=run))
     invalid = _issues(result.get("invalid_records"))
@@ -1096,22 +1174,44 @@ def _check(result: dict, limit: int) -> list[str]:
     )
 
 
+def _unreviewed_text(targets: list[dict]) -> str:
+    groups: dict[str, list[dict]] = {}
+    for target in targets:
+        groups.setdefault(_review_target(target), []).append(target)
+    parts = []
+    for name, group in groups.items():
+        if group[0].get("kind") == "overview":
+            parts.append(name)
+            continue
+        numbers = [target["slide_number"] for target in group if _integer(target.get("slide_number"))]
+        pages = (
+            format_numbers(numbers)
+            if len(numbers) == len(group)
+            else _listed_ids([target.get("slide_id") for target in group])
+        )
+        parts.append(f"{name} {pages}（{len(group)} {_unit()}）")
+    return "、".join(parts)
+
+
 def _export(result: dict, limit: int) -> list[str]:
     status = result.get("status")
     check = result.get("check") if isinstance(result.get("check"), dict) else None
     run = _run_of(result) or (_run_of(check) if check else None)
     if status == "exported":
+        missing = _issues(result.get("unreviewed"))
         deliverables = result.get("deliverables") if isinstance(result.get("deliverables"), dict) else {}
-        files = [_shown(deliverables[key]) for key in ("pptx", "pdf", "notes") if deliverables.get(key)]
+        files = [_shown(deliverables[key]) for key in ("html", "pptx", "pdf", "notes") if deliverables.get(key)]
         record = result.get("record") or deliverables.get("record")
         return _compact(
             [
-                "反映: 完了",
+                "反映: 完了" + (f"（未確認 {len(missing)} 件）" if missing else ""),
                 f"実行: {_shown(run)}" if run else None,
                 "完成物: " + "、".join(files) if files else None,
+                f"未確認: {_unreviewed_text(missing)}" if missing else None,
                 f"採用記録: {_shown(record)}" if record else None,
                 f"最終検査: {_shown(result['final_check'])}" if result.get("final_check") else None,
                 f"旧版の退避先: {_shown(result['history'])}" if result.get("history") else None,
+                f"次の操作: {_status_operation(run)}" if missing else None,
             ]
         )
     if check is not None:
@@ -1415,7 +1515,7 @@ def _pending_reasons(pending: list) -> str:
     parts = []
     for reason, pages in grouped.items():
         numbers = [page for page in pages if _integer(page)]
-        listed = f"p.{format_numbers(numbers)}" if len(numbers) == len(pages) else _listed_ids(pages)
+        listed = f"{_page_prefix()}{format_numbers(numbers)}" if len(numbers) == len(pages) else _listed_ids(pages)
         parts.append(f"{reason} {listed}" + (f"（{'、'.join(documents[reason])}）" if documents.get(reason) else ""))
     return "。" + "、".join(parts) if parts else ""
 
@@ -1426,7 +1526,7 @@ def _review_status(result: dict, limit: int) -> list[str]:
     if result.get("run_id"):
         notes.append(f"実行 {_text(result['run_id'])}")
     if _integer(result.get("slides")):
-        notes.append(f"{result['slides']} ページ")
+        notes.append(f"{result['slides']} {_unit()}")
     if result.get("mode") == "draft":
         notes.append("下書き")
     elif result.get("exportable") is False:
@@ -1481,7 +1581,16 @@ def _review_status(result: dict, limit: int) -> list[str]:
             pages = group.get("slides") or _listed_ids(
                 [item.get("slide_id") for item in pending if isinstance(item, dict)]
             )
-            lines.append(f"    {name} {pages}（{len(pending)} ページ{_pending_reasons(pending)}）")
+            lines.append(f"    {name} {pages}（{len(pending)} {_unit()}{_pending_reasons(pending)}）")
+        for item in {
+            item["slide_id"]: item for group in waiting for item in group["pending"] if item.get("unchecked")
+        }.values():
+            targets = "、".join(
+                dict.fromkeys(
+                    f"{target['tag']}（{target.get('element') or item['slide_id']}）" for target in item["unchecked"]
+                )
+            )
+            lines.append(f"    p.{item.get('number') or item['slide_id']} の未検査の範囲: {targets}")
     if pending_warnings:
         lines.append("  未対応の警告:")
         for warning in pending_warnings[:limit]:
@@ -1545,12 +1654,12 @@ def _review_sheet(result: dict, limit: int) -> list[str]:
     for value in changes.values():
         counts[_text(value)] = counts.get(_text(value), 0) + 1
     names = {"unchanged": "変更なし", "renumbered": "ページ番号だけ変わった", "changed": "変わった", "added": "新しい"}
-    lines = [f"比較画像: {len(sheets)} 枚（{len(result.get('slides') or [])} ページ）"]
+    lines = [f"比較画像: {len(sheets)} 枚（{len(result.get('slides') or [])} {_unit()}）"]
     if result.get("compared_run"):
         detail = "、".join(f"{names.get(key, key)} {count}" for key, count in counts.items())
         lines.append(f"  前の実行 {_text(result['compared_run'])} と比較" + (f"（{detail}）" if detail else ""))
     lines.extend(f"  {_shown(path)}" for path in sheets)
-    lines.append("  比較画像は確認を助ける表示で、確認の記録ではない。ページ画像を開いて確かめてから記録する")
+    lines.append(f"  比較画像は確認を助ける表示で、確認の記録ではない。{_unit()}画像を開いて確かめてから記録する")
     return lines + _next([_status_operation(run)])
 
 
@@ -1702,8 +1811,39 @@ def _wrap_rows(rows: list[dict], indent: str) -> list[str]:
     return lines
 
 
+def _html_wraps(paragraphs):
+    from .measure import _phrase_boundaries
+
+    listing = []
+    for paragraph in paragraphs:
+        rows = paragraph["lines"]
+        if not any(not r.get("explicit") for r in rows[:-1]):
+            continue
+        listing.append(f"  {paragraph['section']} {paragraph['element']}")
+        boundaries = _phrase_boundaries("".join(r["text"] for r in rows))
+        offset = 0
+        for index, row in enumerate(rows):
+            text = row["text"]
+            offset += len(text)
+            mark = ""
+            if index + 1 < len(rows) and not row.get("explicit"):
+                after = rows[index + 1]["text"][:1]
+                if (
+                    boundaries is not None
+                    and offset not in boundaries
+                    and all(c.isalpha() and not c.isascii() for c in (text[-1:], after))
+                ):
+                    mark = _WRAP_MARKS["mid_phrase"]
+            listing.append(f"    「{text.rstrip()}」 {row['right']-row['x']:.1f} px{mark}")
+    return ["自動で折り返した要素:", *listing] if listing else ["自動で折り返した要素: なし"]
+
+
 def _wrap_listing(result: dict) -> list[str]:
     """layout --wraps：自動で折り返した要素（テーマの要素を除く）の行の文字列と幅。"""
+    if result.get("format") == "html":
+        if result.get("command") != "build":
+            return ["HTML の折り返し位置は、ブラウザーによる build --wraps で確認できます"]
+        return _html_wraps(result.get("paragraphs", []))
     layout = result.get("layout") if isinstance(result.get("layout"), dict) else {}
     lines = []
     for slide in _issues(layout.get("slides")):
@@ -1733,6 +1873,7 @@ _SUMMARIES = {
     "check": _check,
     "export": _export,
     "clean": _clean,
+    "fonts fetch": _fonts_fetch,
     "renderer status": _renderer_status,
     "renderer clear": _renderer_clear,
     "review status": _review_status,

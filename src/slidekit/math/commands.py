@@ -499,18 +499,18 @@ OPERATION = "演算"
 
 STRUCTURES: dict[str, Structure] = {
     "frac": Structure(r"\frac{a}{b}", "分数", FRACTION),
-    "dfrac": Structure(r"\dfrac{a}{b}", "分数（\\frac と同じ）", FRACTION),
-    "tfrac": Structure(r"\tfrac{a}{b}", "分数（\\frac と同じ）", FRACTION),
+    "dfrac": Structure(r"\dfrac{a}{b}", "分数 (\\frac と同じ)", FRACTION),
+    "tfrac": Structure(r"\tfrac{a}{b}", "分数 (\\frac と同じ)", FRACTION),
     "binom": Structure(r"\binom{n}{k}", "二項係数", FRACTION, "伸びる丸括弧の中に線のない分数を置く"),
-    "dbinom": Structure(r"\dbinom{n}{k}", "二項係数（\\binom と同じ）", FRACTION),
-    "tbinom": Structure(r"\tbinom{n}{k}", "二項係数（\\binom と同じ）", FRACTION),
+    "dbinom": Structure(r"\dbinom{n}{k}", "二項係数 (\\binom と同じ)", FRACTION),
+    "tbinom": Structure(r"\tbinom{n}{k}", "二項係数 (\\binom と同じ)", FRACTION),
     "sqrt": Structure(r"\sqrt[3]{x}", "根号", FRACTION, "[…] の次数は省略できる。sqrt(x) と √x も根号になる"),
     "limits": Structure(
         r"\sum\limits_{i=1}^{n} a_i", "添字を記号の上下に置く", PLACEMENT, "大型演算子か関数名の直後に置く"
     ),
     "nolimits": Structure(r"\int\nolimits_0^1 f", "添字を記号の右に置く", PLACEMENT, "指定がないときと同じ"),
     "overset": Structure(r"\overset{?}{=}", "上に置く", PLACEMENT, "1 つ目の引数を 2 つ目の上に置く"),
-    "stackrel": Structure(r"\stackrel{?}{=}", "上に置く（\\overset と同じ）", PLACEMENT),
+    "stackrel": Structure(r"\stackrel{?}{=}", "上に置く (\\overset と同じ)", PLACEMENT),
     "underset": Structure(r"\underset{i}{=}", "下に置く", PLACEMENT, "1 つ目の引数を 2 つ目の下に置く"),
     "left": Structure(r"\left( \frac{a}{b} \right)", "伸びる括弧の開き側", STRETCH, "後に括弧の字句を置く"),
     "right": Structure(r"\left. x \right|", "伸びる括弧の閉じ側", STRETCH, "\\left と組で使う。. は見えない括弧"),
@@ -520,17 +520,17 @@ STRUCTURES: dict[str, Structure] = {
         STRETCH,
         "\\left と \\right の間で使う。記号は 1 種類にする",
     ),
-    "hat": Structure(r"\hat{x}", "記号付き（x̂）", DECORATION),
-    "widehat": Structure(r"\widehat{xy}", "記号付き（幅の広い ^）", DECORATION),
-    "tilde": Structure(r"\tilde{x}", "記号付き（x̃）", DECORATION),
-    "widetilde": Structure(r"\widetilde{xy}", "記号付き（幅の広い ~）", DECORATION),
-    "check": Structure(r"\check{x}", "記号付き（x̌）", DECORATION),
-    "breve": Structure(r"\breve{x}", "記号付き（x̆）", DECORATION),
-    "acute": Structure(r"\acute{x}", "記号付き（x́）", DECORATION),
-    "grave": Structure(r"\grave{x}", "記号付き（x̀）", DECORATION),
-    "dot": Structure(r"\dot{x}", "記号付き（ẋ）", DECORATION),
-    "ddot": Structure(r"\ddot{x}", "記号付き（ẍ）", DECORATION),
-    "vec": Structure(r"\vec{v}", "記号付き（v⃗）", DECORATION),
+    "hat": Structure(r"\hat{x}", "記号付き (x̂)", DECORATION),
+    "widehat": Structure(r"\widehat{xy}", "記号付き (幅の広い ^)", DECORATION),
+    "tilde": Structure(r"\tilde{x}", "記号付き (x̃)", DECORATION),
+    "widetilde": Structure(r"\widetilde{xy}", "記号付き (幅の広い ~)", DECORATION),
+    "check": Structure(r"\check{x}", "記号付き (x̌)", DECORATION),
+    "breve": Structure(r"\breve{x}", "記号付き (x̆)", DECORATION),
+    "acute": Structure(r"\acute{x}", "記号付き (x́)", DECORATION),
+    "grave": Structure(r"\grave{x}", "記号付き (x̀)", DECORATION),
+    "dot": Structure(r"\dot{x}", "記号付き (ẋ)", DECORATION),
+    "ddot": Structure(r"\ddot{x}", "記号付き (ẍ)", DECORATION),
+    "vec": Structure(r"\vec{v}", "記号付き (v⃗)", DECORATION),
     "bar": Structure(r"\bar{x}", "上線", DECORATION),
     "overline": Structure(r"\overline{xy}", "上線", DECORATION),
     "underline": Structure(r"\underline{x}", "下線", DECORATION),
@@ -540,19 +540,19 @@ STRUCTURES: dict[str, Structure] = {
     "mathsf": Structure(r"\mathsf{A}", "サンセリフ体", TYPEFACE),
     "mathtt": Structure(r"\mathtt{A}", "等幅", TYPEFACE),
     "mathcal": Structure(r"\mathcal{O}", "筆記体", TYPEFACE),
-    "mathscr": Structure(r"\mathscr{L}", "筆記体（\\mathcal と同じ）", TYPEFACE),
+    "mathscr": Structure(r"\mathscr{L}", "筆記体 (\\mathcal と同じ)", TYPEFACE),
     "mathbb": Structure(r"\mathbb{R}", "黒板太字", TYPEFACE),
     "mathfrak": Structure(r"\mathfrak{g}", "ドイツ文字", TYPEFACE),
     "boldsymbol": Structure(r"\boldsymbol{\alpha}", "太字", TYPEFACE, "斜体の文字は太字の斜体になる"),
-    "bm": Structure(r"\bm{x}", "太字（\\boldsymbol と同じ）", TYPEFACE),
+    "bm": Structure(r"\bm{x}", "太字 (\\boldsymbol と同じ)", TYPEFACE),
     "operatorname": Structure(
         r"\operatorname{rank}(A)", "立体の関数名", TYPEFACE, "\\operatorname*{…} は添字を上下に置く"
     ),
     "text": Structure(
         r"\text{最大}", "文章", WORDS, "要素の文字の書体で書き出す。中に波括弧と命令は書くことができない"
     ),
-    "not": Structure(r"\not\in", "打ち消し（∉）", OPERATION, "打ち消しに対応する記号は「打ち消し」の表のとおり"),
-    "bmod": Structure(r"a \bmod b", "立体の mod", OPERATION, "前後に 4/18 em の空白（U+205F）を置く"),
+    "not": Structure(r"\not\in", "打ち消し (∉)", OPERATION, "打ち消しに対応する記号は「打ち消し」の表のとおり"),
+    "bmod": Structure(r"a \bmod b", "立体の mod", OPERATION, "前後に 4/18 em の空白 (U+205F) を置く"),
     "pmod": Structure(r"a \pmod{n}", "空白と (mod n)", OPERATION),
 }
 
@@ -571,7 +571,9 @@ def command_names() -> frozenset[str]:
     return frozenset(names)
 
 
-GENERATED_NOTE = "この節は `python -m slidekit.math.commands --write docs/math.md` で作る。手で編集しない。"
+GENERATED_NOTE = (
+    "一覧を更新する場合は命令の定義を編集し、`python -m slidekit.math.commands --write docs/math.md` で再生成する。"
+)
 BEGIN = "<!-- slidekit:math-commands:begin -->"
 END = "<!-- slidekit:math-commands:end -->"
 
@@ -597,7 +599,7 @@ _SPACE_NOTES = {"\\ ": "\\ と空白 1 文字", "\\!": "何も出力しない"}
 
 
 def _space_name(char: str) -> str:
-    return "（なし）" if not char else "・".join(f"U+{ord(c):04X}" for c in char)
+    return "なし" if not char else ", ".join(f"U+{ord(c):04X}" for c in char)
 
 
 def _em(value: float) -> str:
@@ -611,11 +613,11 @@ def _em(value: float) -> str:
 def reference_markdown() -> str:
     """対応する命令の一覧を Markdown で返す（`docs/math.md` の印の間に入れる）。"""
     lines = [GENERATED_NOTE, ""]
-    kinds = "・".join(KIND_NAMES.values())
+    kinds = "、".join(KIND_NAMES.values())
     lines += [
         "### 記号",
         "",
-        f"「種類」は前後の空きの決め方を表す（{kinds}）。斜体になる記号は備考に「斜体」と書く。",
+        f"記号の前後の間隔は「種類」で決まる。分類は{kinds}である。斜体で表示する記号には備考に「斜体」と記載する。",
         "",
     ]
     groups = list(dict.fromkeys(symbol.group for symbol in SYMBOLS.values()))
@@ -626,7 +628,7 @@ def reference_markdown() -> str:
                 continue
             note = "、".join(part for part in ("斜体" if symbol.italic else "", symbol.note) if part)
             if group == OPERATOR:
-                note = note or "後に引数が要る"
+                note = note or "直後に引数が必要"
             command = "\\" + name
             lines.append(f"| {_code(command)} | {_plain(symbol.char)} | {KIND_NAMES[symbol.kind]} | {_plain(note)} |")
         lines.append("")
@@ -641,14 +643,14 @@ def reference_markdown() -> str:
     lines += [
         "### 括弧",
         "",
-        "普通の括弧は伸びない。`\\left`・`\\right`・`\\middle` の後に置くと伸びる括弧になる。縦線は組にしない。",
+        "通常の括弧の高さは一定である。`\\left`, `\\right`, `\\middle` の直後に指定すると、中の式に合わせて高さが変わる。縦線は通常の括弧の対として扱わない。",
         "",
         "| 字句 | 出力 | 普通の括弧として閉じる字句 |",
         "|---|---|---|",
     ]
     for token, char in DELIMITERS.items():
         closers = sorted(BRACKETS.get(token, ()), key=list(DELIMITERS).index)
-        shown = _plain(char) if char else "（見えない括弧）"
+        shown = _plain(char) if char else "表示しない"
         lines.append(f"| {_code(token)} | {shown} | {'、'.join(_code(closer) for closer in closers)} |")
     lines += ["", "### 空白", "", "| 命令 | 出力する文字 | 幅 | 備考 |", "|---|---|---|---|"]
     for token, (char, em) in SPACES.items():
@@ -658,7 +660,7 @@ def reference_markdown() -> str:
         negation = "\\not" + token
         lines.append(f"| {_code(negation)} | {_plain(char)} |")
     lines += ["", "### 関数名", "", "次の名前は `\\` の有無にかかわらず立体の関数名になる。", ""]
-    lines.append("、".join(_code(name) for name in _FUNCTION_ORDER))
+    lines.append(", ".join(_code(name) for name in _FUNCTION_ORDER))
     lines += ["", "### 文字の変換", "", "| 文字 | 出力 | 種類 | 備考 |", "|---|---|---|---|"]
     for char, symbol in CHARACTERS.items():
         lines.append(f"| {_code(char)} | {_plain(symbol.char)} | {KIND_NAMES[symbol.kind]} | {_plain(symbol.note)} |")
