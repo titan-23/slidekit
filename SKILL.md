@@ -10,22 +10,24 @@ description: slidekit で日本語の技術資料を作成、修正、確認し�
 ## 前提
 
 - Python 3.12 以上を使用する。WSL では `source .venv/bin/activate` で slidekit の仮想環境を有効にしてからコマンドを実行する。
-- 初回と、フォント、PowerPoint、実行環境の設定を変更したときは `slidekit doctor --project <deck.toml>` で環境を確認する。
+- 初回とフォント・PowerPoint・実行環境の設定を変更したときは `slidekit doctor --project <deck.toml>` で環境を確認する。
 - PPTX の変換には Windows 版 PowerPoint が必要である。PowerPoint を使用する `build` と `doctor` は直列に実行し、利用者の PowerPoint や資料を閉じない。
 
 ## HTML 資料
 
-数式用フォントを取得する `slidekit fonts fetch --project <deck.toml>` は、利用者が取得を指示した場合だけ実行する。
+数式用フォントを取得する `slidekit fonts fetch --project <deck.toml>` は利用者が取得を指示した場合だけ実行する。
 
-`format = "html"` の資料の計測には、導入済みの Chrome, Edge, Chromium のいずれかを使用する。
+`format = "html"` の資料の計測には導入済みの Chrome, Edge, Chromium のいずれかを使用する。
 
 1. `layout` で静的検査を実行し、`build` で全ページの画像と印刷用 PDF を生成する。
-2. `review status` に表示された未検査の範囲を優先して、ページの画像、本文、一覧画像を確認する。
+2. `review status` に表示された未検査の範囲を優先してページの画像、本文、一覧画像を確認する。
 3. `review record` に確認結果を記録し、`export` で HTML フォルダーと PDF を反映する。
 
-HTML の表示方法は `standard` のみである。ページや一覧画像の照合に用いる値が一致すれば、該当する確認記録を次の実行に引き継ぐ。
+HTML の表示方法は `standard` のみである。ページや一覧画像の照合に用いる値が一致すれば該当する確認記録を次の実行に引き継ぐ。
 
 ## 作業の流れ
+
+確認の範囲、レビューの時期、README に記載する内容は [workflows/authoring.md](workflows/authoring.md) にしたがう。資料の内容の基準は `writing_ja/slide_guide_general.md` にある。
 
 | 段階 | コマンド | 内容 |
 |---|---|---|
@@ -34,23 +36,22 @@ HTML の表示方法は `standard` のみである。ページや一覧画像の
 | 3 | `slidekit build --project P` | 全ページを生成し、変更のないページの確認記録を前回から引き継ぐ |
 | 4 | `slidekit review status --project P` | 未確認の範囲と記録用のコマンドを表示する。未確認のページの比較画像は `review sheet` で生成できる |
 | 5 | 画像と本文を確認し、`slidekit review record ...` を実行 | 実際に確認した範囲を記録する。残りの対象をすべて確認した場合は `--pending` で一括記録できる |
-| 6 | `slidekit export --project P --build latest` | 最終検査に合格した実行の PPTX、PDF、ノートを完成物として保存する |
+| 6 | `slidekit export --project P --build latest` | 最終検査に合格した実行の PPTX・PDF・ノートを完成物として保存する |
 
-- `--unreviewed` を指定できるのは、利用者が確認の省略を明示した場合に限る。機械検査と警告への対応は通常どおり実施する。反映後は、実際に確認した範囲と要約に表示された未確認の範囲を利用者に報告する。
+- `--unreviewed` は利用者が確認の省略を明示した場合に限り指定できる。反映後は要約に表示された未確認の範囲を利用者に報告する。
 - `P` は `deck.toml` かそのディレクトリである。`SPEC` はページ番号 (`3`)、範囲 (`5-7`)、識別子 (`intro`) のカンマ区切り。
-- 終了コードは成功が 0、品質上の未解決事項が 1、入力、環境、変換の失敗が 2 である。未解決事項にはエラーの診断、確認記録の不足、未対応の警告が含まれる。合否は要約の末尾に「結果: 合格（エラー 0、終了コード 0）」の形式で表示される。
+- 終了コードは成功が 0、品質上の未解決事項が 1、入力・環境・変換の失敗が 2 である。未解決事項にはエラーの診断、確認記録の不足、未対応の警告が含まれる。合否は要約の末尾に「結果: 合格（エラー 0、終了コード 0）」の形式で表示される。
 - 許容した警告と生成時の参考情報は件数を表示する。一覧を確認する場合は `--verbose` を指定する。
 - 結果をプログラムで処理する場合は `--json` を指定する。人が読む場合は通常の要約を使用する。
-- 「次の操作」には起動方法に応じたコマンドが表示される。`slidekit`、絶対パス、`python -m slidekit` のいずれで起動した場合も、そのまま実行できる。
-- `slides.py` と設定を修正して再生成する。生成した PPTX や JSON (`review.json` を含む) は手動で編集しない。
+- 「次の操作」には起動方法に応じたコマンドが表示される。`slidekit`、絶対パス、`python -m slidekit` のいずれで起動した場合もそのまま実行できる。
 
 ### 確認と記録
 
 - `build` は `<出力先>/runs/NNNN/` を作る。画像は `renders/powerpoint/standard/` の `contact-NNN.png` (一覧画像) と `slide-NNN.png`、互換表示は `renders/powerpoint/fallback/slide-NNN.png` にある。
 - 一覧画像でページ順と全体の配置を見てから、`review status` が示す未確認のページの画像だけを開く。文字の欠け・はみ出し・重なり・数式・線の接続・表を確認する。
-- `build` の要約の「前の実行 NNNN との比較」で、変更のないページ、ページ番号だけが変わったページ、内容が変わったページを確認できる。新規ページや変更があったページは、`review status` に従って画像を確認する。
-- `slidekit review sheet --project P --build N` は未確認のページを前回の画像や互換表示の画像と横に並べ、差のある領域を赤い枠で示す。比較画像の保存先は `runs/NNNN/sheets/` である。表示の確認を記録する前に、該当するページの画像を開いて確認する。
-- 引き継がなかった確認の理由 (本文の変更・元資料の変更・表示環境の変更など) は、`build` と `review status` の要約に出る。
+- `build` の要約の「前の実行 NNNN との比較」で変更のないページ、ページ番号だけが変わったページ、内容が変わったページを確認できる。新規ページや変更があったページは `review status` に従って画像を確認する。
+- `slidekit review sheet --project P --build N` は未確認のページを前回の画像や互換表示の画像と横に並べ、差のある領域を赤い枠で示す。比較画像の保存先は `runs/NNNN/sheets/` である。表示の確認を記録する前に該当するページの画像を開いて確認する。
+- 引き継がなかった確認の理由 (本文の変更・元資料の変更・表示環境の変更など) は `build` と `review status` の要約に出る。
 - 確認を記録する際の `--build` には `latest` を使用できないため、確認した実行の番号を指定する。
 
 ```sh
@@ -59,9 +60,12 @@ slidekit review record --project P --build 4 --kind overview --reviewer "確認�
 slidekit review record --project P --build 4 --kind content --slides all --reviewer "確認者" --note "依頼内容と本文・ノートを照合"
 ```
 
-- 未確認をすべて見た後は、`review status` の「次の操作」の先頭にある `slidekit review record --build N --pending --status-id s_… --reviewer "確認者" --note "…"` で、表示・一覧画像・内容をまとめて記録できる (種類ごとの注記は `--note-visual`, `--note-overview`, `--note-content`)。記録の結果に残りの件数が出る。
-- 画像を確認してから、`review status` が示すコマンドの `<確認者>` と `<確認した内容>` を実際の値に置き換える。機械検査の成功を目視確認として記録しない。画像を開けない場合は未確認のまま利用者に報告する。
-- `export` が最終検査で止まったときは、足りない確認のページと記録のコマンドが要約に出る。
+- 未確認をすべて見た後は `review status` の「次の操作」の先頭にある `slidekit review record --build N --pending --status-id s_… --reviewer "確認者" --note "…"` で表示・一覧画像・内容をまとめて記録できる (種類ごとの注記は `--note-visual`, `--note-overview`, `--note-content`)。記録の結果に残りの件数が出る。
+- 画像を確認してから、`review status` が示すコマンドの `<確認者>` と `<確認した内容>` を実際の値に置き換える。画像を開くことができない場合は未確認のまま利用者に報告する。
+- Claude Code の自動モードでは `review record` と `export` が権限の判定で拒否される場合がある。その場合は別の方法で実行を試みずに、利用者に許可の規則 (例: `Bash(<slidekit のパス> review record *)`) の追加を依頼する。許可の規則に一致させるため、コマンドは次のように記述する。
+  - 変数、パイプ、`&&` を使用しない。
+  - 1 回の実行に 1 つのコマンドだけを記述する。
+- `export` が最終検査で止まったときは不足している確認のページと記録のコマンドが要約に出る。
 - 意図した警告は資料のコードで `slide.allow_warning(...)` を宣言するか、`slidekit review accept --project P --build N --code CODE --slides SPEC --reviewer R --reason "理由"` で許容する。エラーは許容できない。
 
 ### 診断と画像の参照範囲
@@ -69,7 +73,7 @@ slidekit review record --project P --build 4 --kind content --slides all --revie
 - 資料の作成にはこの手順を参照する。詳細が必要になったら関連文書の見出しから該当する節を選ぶ。
 - 編集中は `layout` の診断を参照して修正する。画像は `build` で生成してから確認する。
 - 折り返しの位置は `layout --wraps --slides <ページ>` の行の文字列で確かめる (文節の途中・ハイフンの後の折り返しに印が付く)。画像を開かずに判断できる。
-- 文が幅に収まるかは `slidekit measure --project P --width 618 "文"` か `slide.measure()` で、資料を作り直さずに確かめる。
+- 文が幅に収まるかは `slidekit measure --project P --width 618 "文"` か `slide.measure()` で資料を作り直さずに確かめる。
 - 見た目を確認するときは `build --draft --slides <直したページ>` にする。
 - 確認では一覧画像の後に未確認のページだけを開く。`deck.json`, `layout.json` を丸ごと表示しない。
 
@@ -151,24 +155,24 @@ def build(context):
 | `slide.table` | `id`, `rows`, `row_keys`, `column_keys`, `area` | `headers`, `column_widths`, `row_heights` (`"auto"` で内容から)、`column_styles`, `cell_styles`, `band_fills` |
 | `slide.group` | `id` | `area`。戻り値の同じ名前の関数で子を作る (座標はまとまりの左上が原点、識別子は `まとまり/子`) |
 | `slide.references` | `id` | `keys` (既定は出典の文献キー)。`inputs.bibliography` の `.bib` が必要である |
-| `slide.stack` | `area` | 間隔は `gap`、避ける領域は `avoid` で指定する。`avoid` にはページ番号を避ける `"footer"` や `Rect` の列を指定できる。`text`, `box`, `equation`, `image`, `table` は `height`, `width`, `indent`, `place`, `gap` を受け取る。`take(h)`, `space(h)`, `remaining`, `cursor` で残りの領域や現在の位置を扱う。途中に要素を追加して再生成する場合も、後続の要素の座標を手動で計算する必要はない |
+| `slide.stack` | `area` | 間隔は `gap`、避ける領域は `avoid` で指定する。`avoid` にはページ番号を避ける `"footer"` や `Rect` の列を指定できる。`text`, `box`, `equation`, `image`, `table` は `height`, `width`, `indent`, `place`, `gap` を受け取る。`take(h)`, `space(h)`, `remaining`, `cursor` で残りの領域や現在の位置を扱う。途中に要素を追加して再生成する場合も後続の要素の座標を手動で計算する必要はない |
 | `slide.measure` | `text` | `kind`, `width`, `role`。要素を作らずに寸法 (`height`, `width`) と行 (`lines` の `text`, `width`) を求める |
 | `slide.allow_warning` | `code`, `reason` | `element`, `related` (重なりの警告では `element` が必須) |
 
 - 領域の計算: `slide.content` (本文領域)、`Rect` の `inset()`, `columns(n か重みの列, gap=)`, `rows()`, `translated()`, `right`, `bottom`, `center`, `align()`, `distribute()`。作った要素の `area` は数値になり、`move(dx, dy)` で動かすことができる。
-- 識別子: 編集後も意味が変わらない名前を付ける。ページの中と表の中で重複させない。繰り返す要素の識別子には、順番が変わっても同じ要素を指す `key_id("step", key)` を使用する。
+- 識別子: 編集後も意味が変わらない名前を付ける。ページの中と表の中で重複させない。繰り返す要素の識別子には順番が変わっても同じ要素を指す `key_id("step", key)` を使用する。
 - 描画順は作成順である。枠や背景を先に、文字を後に作る。
 
 ### 文字と書式
 
-- 文章は文字列か、`Text`, `Emphasis`, `Math` の断片の列で記述する。`parse(r"...")` を呼ぶ場合は `$…$` が数式、`**…**` が強調になる。脚注番号などの上付き文字には `Text("1", superscript=True)` を指定する。数式内の `^{1}` は直前の式の指数を表す。
-- 和文で `phrase_wrap=True` を指定すると、手動の改行を入れずに文節の境界で折り返せる。テーマの `[defaults]` にも指定できる。
+- 文章は文字列か `Text`, `Emphasis`, `Math` の断片の列で記述する。`parse(r"...")` を呼ぶ場合は `$…$` が数式、`**…**` が強調になる。脚注番号などの上付き文字には `Text("1", superscript=True)` を指定する。数式内の `^{1}` は直前の式の指数を表す。
+- 和文で `phrase_wrap=True` を指定すると手動の改行を入れずに文節の境界で折り返すことができる。テーマの `[defaults]` にも指定できる。
 - 文字は枠の幅に合わせて折り返す。文字は自動的に縮小されず、枠に収まらない場合は `text_overflow` が報告される。折り返しを無効にする要素には `word_wrap=False` を指定する。改行 `\n` は意味の区切りに入れる。
 - 代表的な役割は `slide_title`, `heading` (24 pt), `body` (20 pt、既定), `note` (14 pt) である。各役割の最小文字サイズを下回るとエラーになる。小さい文字が必要な場合は最小値の低い役割をテーマで定義し、`restricted = true` と `allow_roles` で使用箇所を限定する。
 - 主な書式の引数は `size_pt`, `color`, `bold`, `align`, `valign`, `line_spacing`, `padding_pt`, `fill`, `line_color`, `line_width_pt`, `dashed`, `corner_radius_pt` である。`align` は `left`, `center`, `right`, `justify` から、`valign` は `top`, `middle`, `bottom` から選ぶ。色はテーマの色名か 6 桁の 16 進数で指定する。`corner_radius_pt` は角丸の箱だけに適用し、同梱テーマの既定値は 6 である。
-- 吹き出しを作成できるのは、`slide.box` の `rectangle` と `rounded_rectangle` だけである。`tail_side` でしっぽの付く辺 (`left`, `right`, `top`, `bottom`) を指定し、`none` で役割の指定を取り消せる。付け根の位置 `tail_at` は 0 から 1 で、既定値は 0.5 である。幅 `tail_width_pt` の既定値は 10、長さ `tail_length_pt` の既定値は 8 である。
+- 吹き出しを作成できるのは `slide.box` の `rectangle` と `rounded_rectangle` だけである。`tail_side` でしっぽの付く辺 (`left`, `right`, `top`, `bottom`) を指定し、`none` で役割の指定を取り消すことができる。付け根の位置 `tail_at` は 0 から 1 で、既定値は 0.5 である。幅 `tail_width_pt` の既定値は 10、長さ `tail_length_pt` の既定値は 8 である。
 - `area` は吹き出し本体の範囲である。しっぽが相手に重なると `element_overlap` になるため、本体と相手の間を `tail_length_pt` 以上空けるか、`tail_toward` で相手を指定する。しっぽのある辺には線を接続しない。書式は役割にまとめて指定できる。
-- 書式はテーマの `[defaults]`、`[defaults.<種類>]`、役割、`style=` の辞書、キーワード引数の順に適用し、後の指定を優先する。
+- 書式はテーマの `[defaults]` → `[defaults.<種類>]` → 役割 → `style=` の辞書 → キーワード引数の順に適用し、後の指定を優先する。
 
 ### 数式
 
