@@ -1,7 +1,7 @@
 # 二分探索の考え方
 
 二分探索の考え方と比較回数を解説する PowerPoint の使用例である。画面比率は 4:3、全 13 ページで、説明時間は合計 7 分 35 秒を想定している。
-構成、用語、文、書式は [スライド作成のガイド](../../writing_ja/slide_guide_general.md) と [日本語の基準](../../writing_ja/memo.md) にしたがう。
+構成、用語、文、書式は [スライド作成のガイド](../../writing_ja/slide_guide_general.md) と [日本語の基準](../../writing_ja/japanese_style_guide.md) にしたがう。
 `[math] fallback = "required"` を指定し、数式を含むすべての要素に互換画像を付ける。
 
 ## ページと機能
